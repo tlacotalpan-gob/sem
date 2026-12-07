@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Sistema de Egresos — versión V362  ·  7 de diciembre de 2026
+  Sistema de Egresos — versión V363  ·  7 de diciembre de 2026
   Cambios respecto a V300:
     V301 · errores de Supabase visibles (avisoSupabase) · Fondos de solo lectura
     V302 · catálogos leídos desde Supabase, ya no escritos en este archivo
@@ -128,13 +128,17 @@
            área; obligatorio en comprobación (no detiene el pago). UMA y número de UMA en Configuración → Montos (UMA 2026 $117.31)
     V362 · Configuración → Usuarios: Editar y Activar/Desactivar abrían a otro usuario cuando la lista estaba filtrada (usaban la
            posición en la lista filtrada); Desactivar pide confirmación y ahora también se guarda en Supabase
+    V363 · H10: la orden de pago lleva la clave del fondo como el auxiliar de bancos (FIS-OP-2026-11-001, PAR-OP-…, FOR-OP-…),
+           un consecutivo por fondo y mes para OP de OC, pago directo y combustible; una OP no mezcla OC de fondos distintos.
+           H11: al aprobar la solicitud se captura la fecha de autorización (hoy por omisión; puede ser anterior, no antes de la
+           solicitud). H12: contrato obligatorio arriba de $50,000 sin IVA (recomendación; editable en Configuración → Montos)
 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js" async></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sistema de Egresos V362 - H. Ayuntamiento de Tlacotalpan</title>
+<title>Sistema de Egresos V363 - H. Ayuntamiento de Tlacotalpan</title>
 <style>
 /* ─── TOKENS ──────────────────────────────────────────────── */
 :root{
@@ -3188,6 +3192,7 @@ tr:last-child td{border-bottom:none;}
     <div class="card">
       <div class="ct">📌 Otros controles y referencia</div>
       <div class="fg">
+        <div class="fi"><label>Contrato obligatorio arriba de ($ sin IVA)</label><input type="number" id="mto-contratoDesde" min="0" step="0.01"><div style="font-size:10.5px;color:var(--text3);margin-top:2px;">Recomendación aplicada por el municipio; el Acuerdo lo exige arriba del máximo de adjudicación directa.</div></div>
         <div class="fi"><label>Anticipo máximo (%)</label><input type="number" id="mto-anticipoPct" min="0" max="100" step="1"></div>
         <div class="fi"><label>Alerta de fraccionamiento al (%) del máximo AD</label><input type="number" id="mto-alertaPct" min="1" max="100" step="1"></div>
         <div class="fi"><label>Valor diario de la UMA ($)</label><input type="number" id="mto-umaDiaria" min="0" step="0.01"></div>
@@ -3784,6 +3789,22 @@ tr:last-child td{border-bottom:none;}
 </div></div>
 
 <!-- MODAL: Rechazar solicitud -->
+<!-- V363 (H11): fecha de autorización de la solicitud -->
+<div class="mo" id="m-apr"><div class="md">
+  <h2>Aprobar Solicitud<button class="mo-close" onclick="cm('m-apr')">✕ Cancelar</button></h2>
+  <div style="background:#f0fdf4;border:1px solid #86efac;border-radius:var(--radius-sm);padding:12px 14px;margin-bottom:16px;font-size:12px;color:#166534;">
+    <strong>Folio:</strong> <span id="apr-folio"></span>
+  </div>
+  <div class="fi">
+    <label>Fecha de autorización *</label>
+    <input type="date" id="apr-fecha">
+    <div id="apr-ayuda" style="font-size:10.5px;color:var(--text3);margin-top:3px;"></div>
+  </div>
+  <div class="mf">
+    <button class="btn bo" onclick="cm('m-apr')">Cancelar</button>
+    <button class="btn bp" onclick="aprobarConfirmar()">✅ Aprobar</button>
+  </div>
+</div></div>
 <div class="mo" id="m-rec"><div class="md">
   <h2>Rechazar Solicitud<button class="mo-close" onclick="cm('m-rec')">✕ Cancelar</button></h2>
   <div style="background:#fff1f2;border:1px solid #fca5a5;border-radius:var(--radius-sm);padding:12px 14px;margin-bottom:16px;font-size:12px;color:#991b1b;">
@@ -6328,6 +6349,24 @@ function genFolioMes(prefijo,fechaISO,lista,dig){
   return base+String(max+1).padStart(dig||3,"0");
 }
 
+// V363 (H10): la orden de pago lleva la clave del fondo, como el auxiliar de
+// bancos: FIS-OP-2026-11-001 (Fiscales), PAR-OP-… (Participaciones),
+// FOR-OP-… (FORTAMUN). Un solo consecutivo por fondo y mes para todas las OP
+// del fondo (OC, pago directo, combustible). Sin fondo reconocido se usa el
+// folio de antes (prefijo viejo) para no romper nada.
+var OP_CLAVE_FONDO=[[/FISCAL/,"FIS"],[/PARTICIPACION/,"PAR"],[/FORTAMUN/,"FOR"],[/HIDROCARBURO/,"HID"],[/FAIS/,"FAI"]];
+function opClaveFondo(fondo){
+  var n=String(fondo||"").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g,"");
+  for(var i=0;i<OP_CLAVE_FONDO.length;i++) if(OP_CLAVE_FONDO[i][0].test(n)) return OP_CLAVE_FONDO[i][1];
+  return "";
+}
+function genFolioOP(fondo,fechaISO,prefViejo,listaVieja,digViejo){
+  var cl=opClaveFondo(fondo);
+  if(!cl) return genFolioMes(prefViejo,fechaISO,listaVieja,digViejo);
+  var lista=getPagos().concat(getCombFacts().map(function(x){return {folio:x.folioOP||""};}));
+  return genFolioMes(cl+"-OP",fechaISO,lista,3);
+}
+
 function genFolio(fecha,lista){
   return genFolioMes("SOL",fecha,lista||getSols(),3);
 }
@@ -7313,15 +7352,41 @@ function rApr(){
   uBadges();
 }
 
-function aprobar(id){
+// V363 (H11): al aprobar se captura la fecha de autorización (hoy por omisión).
+// Puede ser anterior a hoy, nunca antes de la fecha de la solicitud ni futura.
+// La hora real en que se aprobó queda en s.autorizacionRegistrada.
+var _aprId=null;
+function aprobar(id,fecha){
+  var s=getSols().filter(function(x){return x.id===id;})[0];
+  if(!s){toast("Solicitud no encontrada","err");return;}
+  if(fecha){ aprobarAplicar(id,fecha); return; }
+  _aprId=id;
+  document.getElementById("apr-folio").textContent=s.folio+" — "+(s.descripcion||"");
+  var inp=document.getElementById("apr-fecha"), hoy=ccHoyLocal();
+  inp.min=s.fecha||""; inp.max=hoy; inp.value=hoy;
+  document.getElementById("apr-ayuda").textContent="Hoy por omisión. Puede ser anterior, pero no antes de la fecha de la solicitud ("+(s.fecha||"—")+").";
+  om("m-apr");
+}
+function aprobarConfirmar(){
+  var f=(document.getElementById("apr-fecha").value||"").trim();
+  if(!_aprId) return;
+  cm("m-apr");
+  aprobarAplicar(_aprId,f);
+}
+function aprobarAplicar(id,fecha){
   var sols=getSols();
   var s=null;
   for(var i=0;i<sols.length;i++){if(sols[i].id===id){s=sols[i];break;}}
   if(!s){toast("Solicitud no encontrada","err");return;}
+  var hoy=ccHoyLocal();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha||"")){toast("Captura la fecha de autorización","err");return;}
+  if(fecha>hoy){toast("La fecha de autorización no puede ser futura","err");return;}
+  if(s.fecha&&fecha<s.fecha){toast("La fecha de autorización no puede ser anterior a la solicitud ("+s.fecha+")","err");return;}
   var ahora=new Date().toISOString();
   s.estado="APROBADO";
   s.autorizadoPor=SE.nombre;
-  s.fechaAutorizacion=ahora;
+  s.fechaAutorizacion=fecha===hoy?ahora:new Date(fecha+"T12:00:00").toISOString();
+  s.autorizacionRegistrada=ahora; // V363: cuándo se registró en el sistema
   if(setSols(sols)){
     toast("Solicitud "+s.folio+" aprobada","ok");
     // Mostrar visto bueno
@@ -8879,6 +8944,9 @@ function sufCalcContratacion(r,supuestos){
   var nivel=!esAD?"":(conIva<=m.nivelBMax?"B":"C");             // en requisición no hay nivel A (eso es fondo fijo)
   var motivos=[];
   if(!esAD) motivos.push(modalidad.indexOf("INVITACIÓN")===0?"invitación a 3":"licitación");
+  // V363 (H12): recomendación aplicada por el municipio: contrato arriba de $50,000 sin IVA (Configuración → Montos)
+  var ctrDesde=Number(m.contratoDesde)>0?Number(m.contratoDesde):MONTOS_2026.contratoDesde;
+  if(esAD&&sinIva>ctrDesde) motivos.push("monto mayor a "+mtoFmt(ctrDesde)+" sin IVA");
   var CORTO={excepcion55:"excepción art. 55",arrendamiento:"arrendamiento",continuados:"servicios continuados",profesionales:"servicios profesionales",anticipo:"anticipo",recurrente:"suministro recurrente",penas:"penas o garantías"};
   SUF_SUPUESTOS.forEach(function(s){ if(sup.indexOf(s[0])>=0) motivos.push(CORTO[s[0]]); });
   var res={ejercicio:ej,sinIva:Math.round(sinIva*100)/100,conIva:conIva,modalidad:modalidad,nivel:nivel,supuestos:sup.slice(),
@@ -12487,7 +12555,10 @@ function pagGuardarOP(imprimir){
   var totF=r2(subT+ivaT+otros);
   var ids2=conSel.map(function(x){return x.o.id;});
   var pagos=getPagos();
-  var folio=genFolioMes("OP",fecha,pagos,4);
+  // V363 (H10): folio con la clave del fondo; una OP no mezcla fondos (cada fondo paga de su cuenta)
+  var fondosOP=conSel.map(function(x){return fteBase(x.o.fondo||((resgCadena(x.o).sol||{}).fuente)||"");}).filter(function(v,i,a){return v&&a.indexOf(v)===i;});
+  if(fondosOP.length>1){toast("Las OC marcadas son de fondos distintos ("+fondosOP.join(", ")+"). Haz una orden de pago por fondo.","err");return;}
+  var folio=genFolioOP(fondosOP[0]||"",fecha,"OP",pagos,4);
   var pago={
     id:String(Date.now()),folio:folio,fecha:fecha,tipo:_pagEsCxP?"CXP":"ORDEN_PAGO", // V319
     beneficiario:benef,formaPago:forma,observaciones:obs,
@@ -16124,12 +16195,13 @@ var MONTOS_2026={
   adMax:391000, invMax:3264000,          // SIN IVA
   nivelAMax:5000, nivelBMax:30000,       // CON IVA (A = fondo fijo, decisión M4)
   anticipoPct:50, alertaPct:80,
+  contratoDesde:50000,                   // V363 (H12): contrato obligatorio arriba de este monto SIN IVA (recomendación aplicada; el Acuerdo lo pide arriba del máximo de AD)
   umaDiaria:117.31, resguardoUMA:70,     // V361: UMA 2026 (INEGI, DOF 9-ene-2026) y resguardo de bienes muebles desde 70 UMA por pieza sin IVA
   acuerdo:"Acuerdo de montos 2026 · Gaceta Oficial Ext. 128, folio 0467-EX/26 (y Acuerdo modificatorio)",
   vigencia:"2026-12-31"
 };
-var MTO_CAMPOS=["adMax","invMax","nivelAMax","nivelBMax","anticipoPct","alertaPct","umaDiaria","resguardoUMA","acuerdo","vigencia"];
-var MTO_NOMBRES={adMax:"Máximo adjudicación directa",invMax:"Máximo invitación a 3",nivelAMax:"Nivel A (fondo fijo) hasta",nivelBMax:"Nivel B (OC simplificada) hasta",anticipoPct:"Anticipo máximo %",alertaPct:"Alerta de fraccionamiento %",umaDiaria:"Valor diario de la UMA",resguardoUMA:"Resguardo de bienes muebles desde (UMA)",acuerdo:"Acuerdo",vigencia:"Vigencia"};
+var MTO_CAMPOS=["adMax","invMax","nivelAMax","nivelBMax","contratoDesde","anticipoPct","alertaPct","umaDiaria","resguardoUMA","acuerdo","vigencia"];
+var MTO_NOMBRES={adMax:"Máximo adjudicación directa",invMax:"Máximo invitación a 3",nivelAMax:"Nivel A (fondo fijo) hasta",nivelBMax:"Nivel B (OC simplificada) hasta",contratoDesde:"Contrato obligatorio arriba de (sin IVA)",anticipoPct:"Anticipo máximo %",alertaPct:"Alerta de fraccionamiento %",umaDiaria:"Valor diario de la UMA",resguardoUMA:"Resguardo de bienes muebles desde (UMA)",acuerdo:"Acuerdo",vigencia:"Vigencia"};
 var MTO_ED=false;
 function getMontosLocal(){ return lsGet("egresos_montos",{}); }   // {ejercicio:{data,usuario,actualizado_en}}
 function mtoBase(ej){
@@ -16212,7 +16284,7 @@ function mtoProbar(){
   var mod=sin<=d.adMax?"ADJUDICACIÓN DIRECTA":sin<=d.invMax?"INVITACIÓN A CUANDO MENOS 3 PROVEEDORES":"LICITACIÓN PÚBLICA";
   var niv=t<=d.nivelAMax?"A · fondo fijo, sin OC":t<=d.nivelBMax?"B · OC simplificada":"C · OC completa";
   out.innerHTML="Sin IVA: <b>"+mtoFmt(sin)+"</b><br>Modalidad: <b>"+mod+"</b>"
-    +(mod==="ADJUDICACIÓN DIRECTA"?"<br>Nivel: <b>"+niv+"</b>":"<br>Requiere <b>contrato</b>"+(mod.indexOf("INVITACIÓN")===0?" y participación del <b>OIC</b>":""))
+    +(mod==="ADJUDICACIÓN DIRECTA"?"<br>Nivel: <b>"+niv+"</b>"+(isFinite(d.contratoDesde)&&sin>d.contratoDesde?" · requiere <b>contrato</b> (más de "+mtoFmt(d.contratoDesde)+" sin IVA)":""):"<br>Requiere <b>contrato</b>"+(mod.indexOf("INVITACIÓN")===0?" y participación del <b>OIC</b>":""))
     +(isFinite(d.alertaPct)&&mod==="ADJUDICACIÓN DIRECTA"&&sin>=d.adMax*d.alertaPct/100?"<br>⚠️ Está arriba del "+d.alertaPct+" % del máximo de adjudicación directa: revisar fraccionamiento.":"");
 }
 function mtoEditar(){ if(!mtoPuedeEditar()){toast("Solo el Administrador puede editar los montos","err");return;} MTO_ED=true; rMontos(); }
@@ -16220,7 +16292,7 @@ function mtoCancelar(){ MTO_ED=false; rMontos(); }
 async function mtoGuardar(){
   if(!mtoPuedeEditar()){toast("Solo el Administrador puede editar los montos","err");return;}
   var d=mtoLeer();
-  var num=["adMax","invMax","nivelAMax","nivelBMax","anticipoPct","alertaPct","umaDiaria","resguardoUMA"];
+  var num=["adMax","invMax","nivelAMax","nivelBMax","contratoDesde","anticipoPct","alertaPct","umaDiaria","resguardoUMA"];
   for(var i=0;i<num.length;i++){ if(!(d[num[i]]>0)){toast("Revisa «"+MTO_NOMBRES[num[i]]+"»: debe ser mayor a cero","err");return;} }
   if(d.invMax<=d.adMax){toast("El máximo de invitación debe ser mayor que el de adjudicación directa","err");return;}
   if(d.nivelBMax<=d.nivelAMax){toast("El nivel B debe terminar arriba del nivel A","err");return;}
@@ -17272,7 +17344,7 @@ function opdGuardar(){
     };
   }
   var pagos=getPagos();
-  var folioOP=genFolioMes("OP-DIR",fecha,pagos,3);
+  var folioOP=genFolioOP(s.fuente||"",fecha,"OP-DIR",pagos,3); // V363 (H10)
   var opId="D"+Date.now();
   pagos.unshift({
     id:opId,folio:folioOP,fecha:fecha,tipo:"ORDEN_PAGO",esPagoDirecto:true,
@@ -18495,17 +18567,17 @@ function cxmlImprimirOP(){
   cxmlPrintOP(cxmlDatosActuales,perLabel,gasolinera,fondo,programa);
 }
 
-function cxmlGenFolioOP(fac){
+function cxmlGenFolioOP(fac,fondo){ // V363 (H10): con fondo, folio FIS-OP-…
   // V212: folio por mes según la fecha de la factura; se escanea folioOP de todas las facturas
   var lista=getCombFacts().map(function(x){return {folio:x.folioOP||""};});
-  return genFolioMes("OP-COMB",fac&&fac.fecha,lista,3);
+  return genFolioOP(fondo||(fac&&fac.fondo)||"",fac&&fac.fecha,"OP-COMB",lista,3);
 }
 
 function cxmlPrintOP(f,perLabel,gasolinera,fondo,programa){
   fondo=fondo||f.fondo||"";
   programa=programa||f.programa||"";
   var logo=getLogo();
-  var folioOP=f.folioOP||cxmlGenFolioOP(f);
+  var folioOP=f.folioOP||cxmlGenFolioOP(f,fondo);
   // Save folioOP if not yet assigned
   if(!f.folioOP){
     var facts=getCombFacts();
