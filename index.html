@@ -132,13 +132,40 @@
            un consecutivo por fondo y mes para OP de OC, pago directo y combustible; una OP no mezcla OC de fondos distintos.
            H11: al aprobar la solicitud se captura la fecha de autorización (hoy por omisión; puede ser anterior, no antes de la
            solicitud). H12: contrato obligatorio arriba de $50,000 sin IVA (recomendación; editable en Configuración → Montos)
+    V364 · CB.1 (sección 5G, combustible con expediente completo): «Contratos abiertos» en Parque vehicular. Contrato anual por
+           proveedor (RFC) y fondo con vigencia, monto mínimo y máximo (con IVA) y PDF firmado. La modalidad se calcula con el
+           MÁXIMO ANUAL (no por quincena, para no fraccionar). Ejercido = facturas de combustible del mismo RFC y fondo en la
+           vigencia; avisos al 80 % y 100 % del máximo. Un contrato por proveedor y fondo sin encimar fechas. Alta, cambios y
+           cancelación en la Bitácora de Autorizaciones. Nueva tabla contratos_abiertos (migración 2026-12-09)
+    V365 · CB.2: solicitud de combustible por quincena y fondo desde el contrato abierto (botón ⛽ Quincena). Precargada: tipo
+           COMBUSTIBLES, área PARQUE VEHICULAR, partida 26103, fondo del contrato, suministro recurrente. Una por contrato y
+           quincena; el estimado no puede rebasar lo que queda del máximo. La autoriza el Autorizador; al autorizarla ya va
+           clasificada y se genera la requisición (modalidad del contrato por su máximo anual) que llega a Suficiencia con la
+           partida 26103 sugerida. Nuevo tipo de gasto COMBUSTIBLES (capítulo 2000) con su columna en la Matriz de Documentos
+    V366 · CV.1 (5G punto 16): catálogo de vehículos compartido para combustible y mantenimiento. Se guarda en Supabase (tabla
+           vehiculos, migración 2026-12-09; la primera computadora sube su lista) y pasa a Parque vehicular → Vehículos (permiso
+           parque). Campos nuevos: fondo de sus cargas (lo tomará el vale) y tipo de combustible, más marca, año y color. Aviso de
+           vehículos activos sin fondo. Alta, cambios y activar/desactivar en la Bitácora de Autorizaciones. Editar y Desactivar
+           abrían otro vehículo con la lista filtrada (usaban la posición): ahora usan el número económico
+    V367 · CV.2 (5G puntos 11 a 14): vale de carga de combustible (VC-PAR-2026-12-001) en Parque vehicular → Vales de carga.
+           Lo emite el responsable de cargas con quién solicita (nombre y área), vehículo del catálogo, operador, combustible,
+           importe autorizado (litros opcionales) y destino. Toma el fondo del vehículo y se liga a la solicitud de combustible de
+           la quincena de ese fondo; descuenta de su estimado (aviso si rebasa: ampliación F6). Sin suficiencia otorgada no se
+           emite, salvo liberación de un Administrador con PIN y motivo (Bitácora de Autorizaciones). Se imprime con espacios para
+           litros, importe, kilometraje y ticket, y la firma del responsable de cargas. Resumen de saldo por fondo de la quincena.
+           Cancelar con motivo. Nueva tabla combustible_vales (migración 2026-12-09)
+    V368 · CV.3 (5G punto 12): completar el vale al regresar de la gasolinera con litros e importe reales, kilometraje, folio
+           y foto del ticket (obligatoria; no se repite el folio del ticket de la misma gasolinera). Si lo real rebasa lo
+           autorizado (importe o litros) el vale queda marcado; si los vales rebasan el estimado de la quincena avisa (ampliación
+           F6). El saldo de la quincena usa lo real de los vales completados. Corregir un vale completado pide motivo y queda en
+           la Bitácora de Autorizaciones. La impresión del vale completado muestra lo cargado
 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js" async></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sistema de Egresos V363 - H. Ayuntamiento de Tlacotalpan</title>
+<title>Sistema de Egresos V368 - H. Ayuntamiento de Tlacotalpan</title>
 <style>
 /* ─── TOKENS ──────────────────────────────────────────────── */
 :root{
@@ -3217,12 +3244,14 @@ tr:last-child td{border-bottom:none;}
 <!-- ═══════════════════════════════════════════════════════ -->
 <div class="sec" id="sec-vehiculos">
   <div class="sec-hdr">
-    <div class="sec-hdr-txt"><h3>Catálogo de Vehículos</h3><p>Parque vehicular del Ayuntamiento</p></div>
-    <button class="btn bp" onclick="om('m-vehiculo-nuevo')">➕ Nuevo vehículo</button>
+    <div class="sec-hdr-txt"><h3>Catálogo de Vehículos</h3><p>Parque vehicular del Ayuntamiento · se usa en los vales de combustible y en el mantenimiento</p></div>
+    <div id="veh-botones" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
   </div>
+  <div id="veh-aviso"></div>
   <div class="card">
-    <div class="fb" style="margin-bottom:10px;">
-      <input type="text" id="veh-q" placeholder="Buscar eco, descripción o área..." oninput="rCatVehiculos()">
+    <div class="fb" style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap;">
+      <input type="text" id="veh-q" placeholder="Buscar eco, descripción, placa, área o fondo..." oninput="rCatVehiculos()" style="flex:1;min-width:220px;">
+      <select id="veh-f-est" onchange="rCatVehiculos()"><option value="">Activos e inactivos</option><option value="A">Solo activos</option><option value="I">Solo inactivos</option><option value="SF">Activos sin fondo</option></select>
     </div>
     <div class="tw"><table>
       <thead><tr>
@@ -3230,6 +3259,8 @@ tr:last-child td{border-bottom:none;}
         <th>Descripción</th>
         <th>Placa</th>
         <th>Área</th>
+        <th>Fondo</th>
+        <th>Combustible</th>
         <th style="text-align:center;">Estado</th>
         <th style="text-align:center;">Acciones</th>
       </tr></thead>
@@ -3238,28 +3269,39 @@ tr:last-child td{border-bottom:none;}
   </div>
 </div>
 
-<div class="mo" id="m-vehiculo-nuevo"><div class="md">
+<div class="mo" id="m-vehiculo-nuevo"><div class="md" style="max-width:760px;">
   <h2 id="m-veh-titulo">🚗 Nuevo Vehículo<button class="mo-close" onclick="cm('m-vehiculo-nuevo')">✕ Cancelar</button></h2>
   <input type="hidden" id="veh-edit-eco">
   <div class="fg">
     <div class="fi"><label>Número económico (Eco) *</label>
       <input type="number" id="veh-eco" min="1" placeholder="Ej. 30">
     </div>
-    <div class="fi"><label>Placa *</label>
+    <div class="fi"><label>Placa <span style="font-weight:400;text-transform:none;">(vacío o N/A si no tiene)</span></label>
       <input type="text" id="veh-placa" placeholder="Ej. AB-1234-C" style="text-transform:uppercase;">
     </div>
     <div class="fi full"><label>Descripción *</label>
       <input type="text" id="veh-desc" placeholder="Ej. CAMIONETA FORD F-150 BLANCA 2020" style="text-transform:uppercase;">
     </div>
     <div class="fi"><label>Área responsable *</label>
-      <input type="text" id="veh-area" placeholder="Ej. OBRAS PÚBLICAS" style="text-transform:uppercase;">
+      <input type="text" id="veh-area" list="veh-areas" placeholder="Ej. OBRAS PÚBLICAS" style="text-transform:uppercase;"><datalist id="veh-areas"></datalist>
     </div>
+    <div class="fi"><label>Fondo de sus cargas de combustible *</label>
+      <select id="veh-fondo"></select>
+      <div style="font-size:10.5px;color:var(--text3);margin-top:2px;">El vale de carga toma este fondo (sección 5G, punto 13).</div>
+    </div>
+    <div class="fi"><label>Tipo de combustible *</label>
+      <select id="veh-comb"><option value="">Seleccionar</option><option>GASOLINA MAGNA</option><option>GASOLINA PREMIUM</option><option>DIÉSEL</option><option>NO USA COMBUSTIBLE</option></select>
+    </div>
+    <div class="fi"><label>Marca</label><input type="text" id="veh-marca" style="text-transform:uppercase;"></div>
+    <div class="fi"><label>Año / modelo</label><input type="text" id="veh-anio" placeholder="Ej. 2020"></div>
+    <div class="fi"><label>Color</label><input type="text" id="veh-color" style="text-transform:uppercase;"></div>
   </div>
   <div class="mf">
     <button class="btn bo" onclick="cm('m-vehiculo-nuevo')">Cancelar</button>
-    <button class="btn bp" onclick="vehGuardar()">💾 Guardar</button>
+    <button class="btn bp" id="veh-btn-g" onclick="vehGuardar()">💾 Guardar</button>
   </div>
 </div></div>
+
 
 <div class="sec" id="sec-auditoria">
   <div class="sec-hdr"><div class="sec-hdr-txt"><h3>Bitácora de Autorizaciones</h3><p>Registro de ediciones a documentos protegidos, autorizadas por un Administrador</p></div></div>
@@ -3353,6 +3395,138 @@ tr:last-child td{border-bottom:none;}
 <!-- ======================================================= -->
 <!-- MÓDULO: COMBUSTIBLE                                      -->
 <!-- ======================================================= -->
+
+<!-- V364 (CB.1) · CONTRATOS ABIERTOS (sección 5G del plan) -->
+<div class="sec" id="sec-contratos">
+  <div class="sec-hdr">
+    <div class="sec-hdr-txt"><h3>📑 Contratos abiertos</h3><p id="ctr-sub">Contrato anual por proveedor y fondo, con monto mínimo y máximo</p></div>
+    <div id="ctr-botones" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+  </div>
+  <div id="ctr-avisos"></div>
+  <div class="card">
+    <div class="fb" style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap;">
+      <input type="text" id="ctr-q" placeholder="Buscar proveedor, RFC, número de contrato o fondo..." oninput="rContratos()" style="flex:1;min-width:220px;">
+      <select id="ctr-f-est" onchange="rContratos()"><option value="">Todos los estados</option><option>VIGENTE</option><option>POR INICIAR</option><option>VENCIDO</option><option>CANCELADO</option></select>
+    </div>
+    <div class="tw"><table style="font-size:12px;">
+      <thead><tr>
+        <th>Folio</th><th>Proveedor</th><th>Fondo</th><th>Vigencia</th>
+        <th style="text-align:right;">Mínimo</th><th style="text-align:right;">Máximo</th>
+        <th>Modalidad (por el máximo anual)</th><th style="text-align:right;">Ejercido</th>
+        <th style="text-align:center;">Estado</th><th style="text-align:center;">Acciones</th>
+      </tr></thead>
+      <tbody id="ctr-tbody"></tbody>
+    </table></div>
+    <div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5;">La modalidad de contratación se determina con el <b>monto máximo anual</b> del contrato, no con el de cada quincena, para no fraccionar la compra (ASF, auditoría 2328, Resultado 5). El ejercido suma las facturas del proveedor (mismo RFC) con el mismo fondo dentro de la vigencia. Avisos al 80 % y al 100 % del máximo.</div>
+  </div>
+</div>
+
+<div class="mo" id="m-ctr"><div class="md" style="max-width:820px;">
+  <h2 id="ctr-m-tit">📑 Contrato abierto<button class="mo-close" onclick="cm('m-ctr')">✕ Cancelar</button></h2>
+  <input type="hidden" id="ctr-id">
+  <div class="fg">
+    <div class="fi"><label>Tipo de suministro *</label><select id="ctr-tipo" onchange="ctrCalcular()"><option>COMBUSTIBLES</option><option>OTRO SUMINISTRO RECURRENTE</option></select></div>
+    <div class="fi"><label>Fondo *</label><select id="ctr-fondo" onchange="ctrCalcular()"></select></div>
+    <div class="fi full"><label>Proveedor (razón social) *</label><input type="text" id="ctr-prov" placeholder="Ej. GASOLINERA EL PUERTO, S.A. DE C.V." oninput="this.value=this.value.toUpperCase();"></div>
+    <div class="fi"><label>RFC del proveedor *</label><input type="text" id="ctr-rfc" maxlength="13" placeholder="12 o 13 caracteres" oninput="this.value=this.value.toUpperCase().replace(/\s/g,'');ctrCalcular();"></div>
+    <div class="fi"><label>Número de contrato *</label><input type="text" id="ctr-num" placeholder="Ej. CA-PAR-001/2027"></div>
+    <div class="fi"><label>Fecha de firma</label><input type="date" id="ctr-firma"></div>
+    <div class="fi"><label>Vigencia: desde *</label><input type="date" id="ctr-ini" onchange="ctrCalcular()"></div>
+    <div class="fi"><label>Vigencia: hasta *</label><input type="date" id="ctr-fin" onchange="ctrCalcular()"></div>
+    <div class="fi"><label>Monto mínimo (con IVA) *</label><input type="number" id="ctr-min" step="0.01" min="0" oninput="ctrCalcular()"></div>
+    <div class="fi"><label>Monto máximo (con IVA) *</label><input type="number" id="ctr-max" step="0.01" min="0" oninput="ctrCalcular()"></div>
+    <div class="fi full"><label>Objeto del contrato</label><input type="text" id="ctr-obj" placeholder="Ej. Suministro de gasolina y diésel para el parque vehicular"></div>
+    <div class="fi full"><label>Contrato firmado (PDF) <span style="font-weight:400;text-transform:none;">(opcional)</span></label><input type="file" id="ctr-pdf" accept=".pdf,image/*"><div id="ctr-pdf-act" style="font-size:11px;margin-top:3px;"></div></div>
+  </div>
+  <div id="ctr-calc" style="margin-top:10px;font-size:12px;line-height:1.6;"></div>
+  <div class="mf">
+    <button class="btn bo" onclick="cm('m-ctr')">Cancelar</button>
+    <button class="btn bp" id="ctr-btn-g" onclick="ctrGuardar()">💾 Guardar contrato</button>
+  </div>
+</div></div>
+
+<!-- V365 (CB.2) · Solicitud de combustible por quincena y fondo -->
+<div class="mo" id="m-csol"><div class="md" style="max-width:720px;">
+  <h2>⛽ Solicitud de combustible de la quincena<button class="mo-close" onclick="cm('m-csol')">✕ Cancelar</button></h2>
+  <input type="hidden" id="csol-ctr">
+  <div id="csol-info" style="background:#fdf2f4;border:1px solid #e8cfd3;border-left:3px solid var(--vino);border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:14px;font-size:12px;line-height:1.6;"></div>
+  <div class="fg">
+    <div class="fi"><label>Quincena *</label><select id="csol-q" onchange="csolCalcular()"></select></div>
+    <div class="fi"><label>Fecha de la solicitud *</label><input type="date" id="csol-fecha"></div>
+    <div class="fi full"><label>Programa presupuestal *</label><select id="csol-prog"></select></div>
+    <div class="fi"><label>Monto estimado de la quincena (con IVA) *</label><input type="number" id="csol-monto" step="0.01" min="0" oninput="csolCalcular()"></div>
+  </div>
+  <div id="csol-calc" style="margin-top:10px;font-size:12px;line-height:1.6;"></div>
+  <div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5;">Va precargada: tipo de gasto <b>COMBUSTIBLES</b>, área <b>PARQUE VEHICULAR</b>, partida <b>26103</b> y suministro recurrente. La autoriza el Autorizador como cualquier solicitud; al autorizarla se genera la requisición por el monto estimado y llega a <b>Suficiencia</b>.</div>
+  <div class="mf">
+    <button class="btn bo" onclick="cm('m-csol')">Cancelar</button>
+    <button class="btn bp" id="csol-btn-g" onclick="csolGuardar()">📨 Enviar a autorización</button>
+  </div>
+</div></div>
+
+<!-- V367 (CV.2) · VALES DE CARGA DE COMBUSTIBLE (sección 5G, puntos 11 a 14) -->
+<div class="sec" id="sec-comb-vales">
+  <div class="sec-hdr">
+    <div class="sec-hdr-txt"><h3>⛽ Vales de carga de combustible</h3><p id="vc-sub">El responsable de cargas emite el vale antes de ir a la gasolinera</p></div>
+    <div id="vc-botones" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+  </div>
+  <div id="vc-resumen"></div>
+  <div class="card">
+    <div class="fb" style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap;">
+      <input type="text" id="vc-q" placeholder="Buscar folio, eco, solicitante, área u operador..." oninput="rVales()" style="flex:1;min-width:220px;">
+      <select id="vc-f-q" onchange="rVales()"></select>
+      <select id="vc-f-fondo" onchange="rVales()"></select>
+      <select id="vc-f-est" onchange="rVales()"><option value="">Todos los estados</option><option>EMITIDO</option><option>COMPLETADO</option><option>CANCELADO</option></select>
+    </div>
+    <div class="tw"><table style="font-size:12px;">
+      <thead><tr>
+        <th>Folio</th><th>Fecha</th><th>Vehículo</th><th>Solicita</th><th>Operador</th><th>Fondo · quincena</th>
+        <th style="text-align:right;">Autorizado / real</th><th style="text-align:center;">Estado</th><th style="text-align:center;">Acciones</th>
+      </tr></thead>
+      <tbody id="vc-tbody"></tbody>
+    </table></div>
+  </div>
+</div>
+
+<div class="mo" id="m-vale"><div class="md" style="max-width:780px;">
+  <h2>⛽ Nuevo vale de carga<button class="mo-close" onclick="cm('m-vale')">✕ Cancelar</button></h2>
+  <div class="fg">
+    <div class="fi"><label>Fecha *</label><input type="date" id="vc-fecha" onchange="vcCalcular()"></div>
+    <div class="fi"><label>Vehículo *</label><select id="vc-veh" onchange="vcVehCambio()"></select></div>
+    <div class="fi"><label>Solicita (nombre) *</label><input type="text" id="vc-sol" list="vc-sol-lista" placeholder="Quién pide la carga" oninput="this.value=this.value.toUpperCase();"><datalist id="vc-sol-lista"></datalist></div>
+    <div class="fi"><label>Área que solicita *</label><input type="text" id="vc-area" list="veh-areas" oninput="this.value=this.value.toUpperCase();this.dataset.auto='0';"></div>
+    <div class="fi"><label>Operador (quien maneja) *</label><input type="text" id="vc-op" list="vc-op-lista" oninput="this.value=this.value.toUpperCase();"><datalist id="vc-op-lista"></datalist></div>
+    <div class="fi"><label>Combustible *</label><select id="vc-comb"><option value="">Seleccionar</option><option>GASOLINA MAGNA</option><option>GASOLINA PREMIUM</option><option>DIÉSEL</option></select></div>
+    <div class="fi"><label>Importe autorizado (con IVA) *</label><input type="number" id="vc-imp" step="0.01" min="0" oninput="vcCalcular()"></div>
+    <div class="fi"><label>Litros autorizados <span style="font-weight:400;text-transform:none;">(opcional)</span></label><input type="number" id="vc-lts" step="0.01" min="0"></div>
+    <div class="fi full"><label>Motivo / destino de la carga</label><input type="text" id="vc-motivo" placeholder="Ej. Recorrido de recolección de basura, zona centro" oninput="this.value=this.value.toUpperCase();"></div>
+  </div>
+  <div id="vc-calc" style="margin-top:10px;font-size:12px;line-height:1.6;"></div>
+  <div class="mf">
+    <button class="btn bo" onclick="cm('m-vale')">Cancelar</button>
+    <button class="btn bp" id="vc-btn-g" onclick="vcGuardar()">💾 Emitir e imprimir vale</button>
+  </div>
+</div></div>
+
+<!-- V368 (CV.3) · Completar el vale con lo real cargado -->
+<div class="mo" id="m-vale-comp"><div class="md" style="max-width:700px;">
+  <h2 id="vcc-tit">✅ Completar vale de carga<button class="mo-close" onclick="cm('m-vale-comp')">✕ Cancelar</button></h2>
+  <input type="hidden" id="vcc-id">
+  <div id="vcc-info" style="background:#fdf2f4;border:1px solid #e8cfd3;border-left:3px solid var(--vino);border-radius:var(--radius-sm);padding:10px 14px;margin-bottom:14px;font-size:12px;line-height:1.6;"></div>
+  <div class="fg">
+    <div class="fi"><label>Litros cargados *</label><input type="number" id="vcc-lts" step="0.001" min="0" oninput="vccCalcular()"></div>
+    <div class="fi"><label>Importe cargado (con IVA) *</label><input type="number" id="vcc-imp" step="0.01" min="0" oninput="vccCalcular()"></div>
+    <div class="fi"><label>Kilometraje / horómetro</label><input type="number" id="vcc-km" step="1" min="0"></div>
+    <div class="fi"><label>Folio del ticket *</label><input type="text" id="vcc-ticket" oninput="this.value=this.value.toUpperCase();"></div>
+    <div class="fi full"><label>Foto del ticket *</label><input type="file" id="vcc-foto" accept="image/*,.pdf"><div id="vcc-foto-act" style="font-size:11px;margin-top:3px;"></div></div>
+    <div class="fi full" id="vcc-mot-div" style="display:none;"><label>Motivo de la corrección *</label><input type="text" id="vcc-mot" placeholder="Qué se corrige y por qué"></div>
+  </div>
+  <div id="vcc-calc" style="margin-top:10px;font-size:12px;line-height:1.6;"></div>
+  <div class="mf">
+    <button class="btn bo" onclick="cm('m-vale-comp')">Cancelar</button>
+    <button class="btn bp" id="vcc-btn-g" onclick="vccGuardar()">✅ Completar vale</button>
+  </div>
+</div></div>
 
 <!-- IMPORTAR FACTURA XML -->
 <div class="sec" id="sec-comb-xml">
@@ -4012,7 +4186,7 @@ function abrirArranque(){
   document.getElementById("arr-conf").value="";
   om("m-arranque");
 }
-var TABLAS_TRANSACCIONALES=["solicitudes","requisiciones","ordenes_compra","comprobaciones","pagos","caja_chica","combustible_facturas","mtto_bitacora","nomina_recibos"];
+var TABLAS_TRANSACCIONALES=["solicitudes","requisiciones","ordenes_compra","comprobaciones","pagos","caja_chica","combustible_facturas","mtto_bitacora","contratos_abiertos","combustible_vales","nomina_recibos"];
 async function ejecutarArranque(){
   var pin=(document.getElementById("arr-pin").value||"").trim();
   var conf=(document.getElementById("arr-conf").value||"").trim().toUpperCase();
@@ -4124,7 +4298,9 @@ var SYNC_AUTO_TABLAS={
   'egresos_sols':'solicitudes','egresos_reqs':'requisiciones',
   'egresos_ords':'ordenes_compra','egresos_comps':'comprobaciones',
   'egresos_pagos':'pagos','egresos_cc':'caja_chica',
-  'comb_facturas':'combustible_facturas','mtto_bitacora':'mtto_bitacora'
+  'comb_facturas':'combustible_facturas','mtto_bitacora':'mtto_bitacora',
+  'egresos_contratos':'contratos_abiertos',// V364 (CB.1)
+  'comb_vales':'combustible_vales' // V367 (CV.2)
 };
 var _syncPullEnCurso=false;
 var _syncTimers={};
@@ -4236,6 +4412,9 @@ async function pullCatalogos(){
   }catch(e){ avisoSupabase('catálogo partidas', e.message); }
   try{ if(document.getElementById("part-tbody")) rCatPartidas(); }catch(e){}
 
+  // V366 (CV.1): catálogo de vehículos compartido (combustible y mantenimiento)
+  try{ n.vehiculos = await pullVehiculos(); }catch(e){ avisoSupabase("catálogo de vehículos", e.message); }
+
   // V312: matriz de documentos (todas las versiones de todos los ejercicios)
   try{ n.matriz = await pullMatriz(); }catch(e){ avisoSupabase('matriz de documentos', e.message); }
   try{ if(document.getElementById("mtz-tabla")&&!MTZ_ED) rMatriz(); }catch(e){}
@@ -4276,6 +4455,8 @@ async function pullFromSupabase() {
     {tabla:'caja_chica',           ls:'egresos_cc'},
     {tabla:'combustible_facturas', ls:'comb_facturas'},
     {tabla:'mtto_bitacora',        ls:'mtto_bitacora'},
+    {tabla:'contratos_abiertos',   ls:'egresos_contratos'}, // V364
+    {tabla:'combustible_vales',    ls:'comb_vales'}, // V367
   ];
   var total = 0;
   for (var i=0; i<tablas.length; i++) {
@@ -4334,7 +4515,9 @@ async function sincronizarTodo(){
       {ls:'egresos_pagos', tabla:'pagos'},
       {ls:'egresos_cc',    tabla:'caja_chica'},
       {ls:'comb_facturas', tabla:'combustible_facturas'},
-      {ls:'mtto_bitacora', tabla:'mtto_bitacora'}
+      {ls:'mtto_bitacora', tabla:'mtto_bitacora'},
+      {ls:'egresos_contratos', tabla:'contratos_abiertos'},
+      {ls:'comb_vales', tabla:'combustible_vales'}
     ];
     var subidos=0;
     var errores=[];
@@ -4381,6 +4564,8 @@ async function migrarDatos() {
     {ls:'egresos_cc',    tabla:'caja_chica'},
     {ls:'comb_facturas', tabla:'combustible_facturas'},
     {ls:'mtto_bitacora', tabla:'mtto_bitacora'},
+    {ls:'egresos_contratos', tabla:'contratos_abiertos'},
+    {ls:'comb_vales', tabla:'combustible_vales'},
   ];
   var total = 0;
   for (var i=0; i<tablas.length; i++) {
@@ -6091,7 +6276,7 @@ function imprimirVistoBueno(s, win){
 var EJERCICIO_ACTUAL=new Date().getFullYear();
 var EJERCICIO=parseInt(sessionStorage.getItem("egresos_ejercicio")||EJERCICIO_ACTUAL,10)||EJERCICIO_ACTUAL;
 // Datos transaccionales: un "cajón" por año. Catálogos y usuarios: compartidos.
-var CLAVES_ANUALES=["egresos_sols","egresos_reqs","egresos_ords","egresos_comps","egresos_pagos","egresos_cc","egresos_bits","egresos_reembolsos","egresos_auditoria","egresos_folio","comb_facturas","mtto_bitacora"];
+var CLAVES_ANUALES=["egresos_sols","egresos_reqs","egresos_ords","egresos_comps","egresos_pagos","egresos_cc","egresos_bits","egresos_reembolsos","egresos_auditoria","egresos_folio","comb_facturas","mtto_bitacora","egresos_contratos","comb_vales"];
 function kAnio(k){return CLAVES_ANUALES.indexOf(k)>=0?k+"_"+EJERCICIO:k;}
 (function migrarClavesEjercicio(){
   CLAVES_ANUALES.forEach(function(k){
@@ -6491,6 +6676,8 @@ var NAV = [
   {
     id:"parque", icon:"🚗", label:"Parque Vehicular",
     items:[
+      {id:"sec-contratos",     icon:"📑", label:"Contratos abiertos",    perm:"adq",    bdg:""}, // V364 (CB.1)
+      {id:"sec-comb-vales",    icon:"⛽", label:"Vales de carga",        perm:"parque", bdg:""}, // V367 (CV.2)
       {id:"sec-comb-xml",      icon:"📂", label:"Importar Factura XML",  perm:"parque", bdg:""},
       {id:"sec-comb-bitacora", icon:"📋", label:"Bitácora Combustible",  perm:"parque", bdg:""},
       {id:"sec-comb-hist",     icon:"📊", label:"Historial Facturas",    perm:"parque", bdg:""},
@@ -6520,7 +6707,7 @@ var NAV = [
       {id:"sec-matriz",     icon:"🧾", label:"Matriz de Documentos",       perm:"hist", bdg:""}, // V312: consulta con "hist"; solo el Administrador edita
       {id:"sec-montos",     icon:"💲", label:"Montos de Contratación",     perm:"hist", bdg:""}, // V313: igual que la matriz
       {id:"sec-fondo-rev",  icon:"💵", label:"Fondo Revolvente",           perm:"hist", bdg:""}, // V340 (CC.1): consulta con "hist"; edita el Administrador
-      {id:"sec-vehiculos",  icon:"🚗", label:"Catálogo Vehículos",          perm:"cfg", bdg:""},
+      {id:"sec-vehiculos",  icon:"🚗", label:"Catálogo Vehículos",          perm:"parque", bdg:""}, // V366 (CV.1)
       {id:"sec-auditoria",  icon:"🔒", label:"Bitácora de Autorizaciones",  perm:"cfg", bdg:""},
     ]
   }
@@ -6571,8 +6758,11 @@ var NAV2 = [
     {id:"sec-nom-periodos", icon:"📊", label:"Quincenas y pagos", perm:"pag", bdg:""},
   ]},
   {id:"n2-parque", icon:"🚗", label:"Parque vehicular", sep:true, items:[
+    {id:"sec-contratos",     icon:"📑", label:"Contratos abiertos",        perm:"adq",    bdg:""}, // V364 (CB.1)
+    {id:"sec-comb-vales",    icon:"⛽", label:"Vales de carga",            perm:"parque", bdg:""}, // V367 (CV.2)
     {id:"sec-comb-xml",      icon:"📂", label:"Facturas de combustible",   perm:"parque", bdg:""},
     {id:"sec-comb-bitacora", icon:"📋", label:"Bitácora de combustible",   perm:"parque", bdg:""},
+    {id:"sec-vehiculos",     icon:"🚗", label:"Vehículos",                 perm:"parque", bdg:""}, // V366 (CV.1): catálogo compartido
     {id:"sec-comb-hist",     icon:"📊", label:"Historial de facturas",     perm:"parque", bdg:""},
     {id:"sec-mtto-bitacora", icon:"🔧", label:"Bitácora de mantenimiento", perm:"parque", bdg:""},
   ]},
@@ -6584,7 +6774,6 @@ var NAV2 = [
     {id:"sec-matriz",      icon:"🧾", label:"Matriz de documentos",       perm:"hist",    bdg:""},
     {id:"sec-montos",      icon:"💲", label:"Montos de contratación",     perm:"hist",    bdg:""},
     {id:"sec-fondo-rev",   icon:"💵", label:"Fondo revolvente",           perm:"hist",    bdg:""}, // V340 (CC.1)
-    {id:"sec-vehiculos",   icon:"🚗", label:"Vehículos",                  perm:"cfg",     bdg:""},
     {id:"sec-hist-import", icon:"📥", label:"Importar histórico",         perm:"histimp", bdg:""},
     {id:"sec-auditoria",   icon:"🔒", label:"Bitácora de autorizaciones", perm:"cfg",     bdg:""},
     // Transición hasta MN.8: las pantallas de siempre, solo para el Administrador
@@ -6995,7 +7184,9 @@ var BREADCRUMBS={
   "sec-matriz":           {parent:"Configuración", child:"Matriz de Documentos"},
   "sec-montos":           {parent:"Configuración", child:"Montos de Contratación"},
   "sec-fondo-rev":        {parent:"Configuración", child:"Fondo revolvente"}, // V340
-  "sec-vehiculos":        {parent:"Configuración", child:"Catálogo Vehículos"},
+  "sec-vehiculos":        {parent:"Parque vehicular", child:"Vehículos"},
+  "sec-contratos":        {parent:"Parque vehicular", child:"Contratos abiertos"}, // V364
+  "sec-comb-vales":       {parent:"Parque vehicular", child:"Vales de carga"}, // V367
   "sec-auditoria":        {parent:"Configuración", child:"Bitácora de Autorizaciones"}
 };
 function setTopTitle(id){
@@ -7090,6 +7281,8 @@ function showSec(id,el){
   if(id==="sec-cc-nuevo")     rCCNuevo();
   if(id==="sec-cc-hist")      rCCHist();
   if(id==="sec-cc-arqueo")    rArqueo();
+  if(id==="sec-contratos")     rContratos();   // V364 (CB.1)
+  if(id==="sec-comb-vales")    rVales();       // V367 (CV.2)
   if(id==="sec-comb-xml")      { cxmlInitPeriodos(); }
   if(id==="sec-comb-bitacora") { cbitInitFiltros(); cbitCargarLineas(); }
   if(id==="sec-comb-hist")     { chistInitFiltros(); chistRender(); }
@@ -7387,8 +7580,10 @@ function aprobarAplicar(id,fecha){
   s.autorizadoPor=SE.nombre;
   s.fechaAutorizacion=fecha===hoy?ahora:new Date(fecha+"T12:00:00").toISOString();
   s.autorizacionRegistrada=ahora; // V363: cuándo se registró en el sistema
+  var _reqComb=null; try{ _reqComb=csolAlAutorizar(s); }catch(e){ console.warn("CB.2",e); } // V365 (CB.2): combustible → requisición → Suficiencia
   if(setSols(sols)){
     toast("Solicitud "+s.folio+" aprobada","ok");
+    if(_reqComb) toast("⛽ Se generó la requisición "+_reqComb.folio+" por "+fmt(_reqComb.total)+" y pasó a Suficiencia","ok");
     // Mostrar visto bueno
     vbData=s;
     mostrarVB(s);
@@ -8170,7 +8365,7 @@ function abrirComp(id){
 // V306: el programa se sugiere por CAPÍTULO (2000/3000/4000), ya no por
 // el texto completo con "2026". Para mantenimiento de vehículos se busca
 // la acción del ejercicio activo en Catálogos (ver compSugerirProg).
-var TIPO_CAP_MAP={"APOYOS ECONOMICOS":"4000","DONACIONES A TERCEROS":"4000","MATERIALES Y SUMINISTROS":"2000","MTTO DE VEHICULOS":"3000","MTTO DE VEHICULOS DE SEG PUB":"3000","PAGO DE SERVICIOS (TELEFONO, LUZ, AGUA, INTERNET)":"3000","SERVICIOS":"3000","VIÁTICOS":"3000","EVENTOS Y FESTIVIDADES":"3000","BIENES MUEBLES (MOBILIARIO Y EQUIPO)":"5000"}; // V361 (H9): bienes muebles = capítulo 5000 // V319: viáticos (375) y eventos (382) son capítulo 3000
+var TIPO_CAP_MAP={"APOYOS ECONOMICOS":"4000","DONACIONES A TERCEROS":"4000","MATERIALES Y SUMINISTROS":"2000","MTTO DE VEHICULOS":"3000","MTTO DE VEHICULOS DE SEG PUB":"3000","PAGO DE SERVICIOS (TELEFONO, LUZ, AGUA, INTERNET)":"3000","SERVICIOS":"3000","VIÁTICOS":"3000","EVENTOS Y FESTIVIDADES":"3000","BIENES MUEBLES (MOBILIARIO Y EQUIPO)":"5000","COMBUSTIBLES":"2000"}; // V361 (H9): bienes muebles = capítulo 5000 // V319: viáticos (375) y eventos (382) son capítulo 3000
 // REGLA FONDO ↔ PROGRAMA (decisión de Erendira, 6 nov 2026, todos los tipos):
 //   · FORTAMUN → solo acciones del presupuesto FORTAMUN (las que empiezan
 //     con año, ej. "2027 30 178 0105"). Si no hay cargadas, no hay opción.
@@ -8223,7 +8418,7 @@ function compResugerirProg(){
 var TIPOS_BENEF_OBL_COMP=["APOYOS ECONOMICOS","DONACIONES A TERCEROS"];
 var TIPOS_SIN_FACT_COMP=["APOYOS ECONOMICOS","DONACIONES A TERCEROS"];
 
-var TIPO_BIEN_MAP={"SERVICIOS":"SERVICIO","PAGO DE SERVICIOS (TELEFONO, LUZ, AGUA, INTERNET)":"SERVICIO","MTTO DE VEHICULOS":"SERVICIO","MTTO DE VEHICULOS DE SEG PUB":"SERVICIO","MATERIALES Y SUMINISTROS":"PRODUCTO","VIÁTICOS":"SERVICIO","EVENTOS Y FESTIVIDADES":"SERVICIO","BIENES MUEBLES (MOBILIARIO Y EQUIPO)":"PRODUCTO"}; // V319
+var TIPO_BIEN_MAP={"SERVICIOS":"SERVICIO","PAGO DE SERVICIOS (TELEFONO, LUZ, AGUA, INTERNET)":"SERVICIO","MTTO DE VEHICULOS":"SERVICIO","MTTO DE VEHICULOS DE SEG PUB":"SERVICIO","MATERIALES Y SUMINISTROS":"PRODUCTO","VIÁTICOS":"SERVICIO","EVENTOS Y FESTIVIDADES":"SERVICIO","BIENES MUEBLES (MOBILIARIO Y EQUIPO)":"PRODUCTO","COMBUSTIBLES":"PRODUCTO"}; // V319
 function onCompTipoSol(){
   var val=document.getElementById("c-tiposol").value;
   var alerta=document.getElementById("c-alerta-factura");
@@ -8904,7 +9099,7 @@ function sufOtorgar(id){
     html+="<option value='"+hiEsc(p.clave)+"'>"+hiEsc(p.clave+" · "+p.nombre)+(p.provisional?" (provisional)":"")+"</option>";
   });
   document.getElementById("suf-ok-partida").innerHTML=html+(cap?"</optgroup>":"");
-  document.getElementById("suf-ok-partida").value=r.sufPartida||"";
+  document.getElementById("suf-ok-partida").value=r.sufPartida||r.partidaSugerida||""; // V365: combustible sugiere 26103
   // V347: por defecto, la fecha de la requisición; se puede poner posterior, nunca anterior (min del calendario + validación al guardar)
   var _sfF=document.getElementById("suf-ok-fecha"); _sfF.min=r.fecha||""; _sfF.value=r.fecha||ccHoyLocal();
   // El oficio va dirigido SIEMPRE al solicitante del gasto, con el nombre y
@@ -15422,7 +15617,7 @@ function usrGuardar(){
 // ═══════════════════════════════════════════════════════════
 // CATÁLOGO: TIPOS DE GASTO
 // ═══════════════════════════════════════════════════════════
-var TIPOS_GASTO_BASE = ["APOYOS ECONOMICOS", "BIENES MUEBLES (MOBILIARIO Y EQUIPO)", "DONACIONES A TERCEROS", "MATERIALES Y SUMINISTROS", "MTTO DE VEHICULOS", "OTRO", "PAGO DE SERVICIOS (TELEFONO, LUZ, AGUA, INTERNET)", "SERVICIOS", "VIÁTICOS"];
+var TIPOS_GASTO_BASE = ["APOYOS ECONOMICOS", "BIENES MUEBLES (MOBILIARIO Y EQUIPO)", "COMBUSTIBLES", "DONACIONES A TERCEROS", "MATERIALES Y SUMINISTROS", "MTTO DE VEHICULOS", "OTRO", "PAGO DE SERVICIOS (TELEFONO, LUZ, AGUA, INTERNET)", "SERVICIOS", "VIÁTICOS"];
 
 // V306: "MTTO DE VEHICULOS DE SEG PUB" se retira: el área del vehículo ya
 // indica si es de Seguridad Pública. Se quita también de las listas que cada
@@ -15807,31 +16002,31 @@ var MTZ_REGLAS=[
   ["resguardo_uma","Bien mueble con valor unitario sin IVA de 70 UMA o más (Configuración → Montos)"], // V361
   ["otro","Otra (ver nota)"]
 ];
-var MTZ_SEED_TIPOS=["MATERIALES Y SUMINISTROS","SERVICIOS","EVENTOS Y FESTIVIDADES","MTTO DE VEHICULOS","PAGO DE SERVICIOS (TELEFONO, LUZ, AGUA, INTERNET)","APOYOS ECONOMICOS","DONACIONES A TERCEROS","VIÁTICOS","BIENES MUEBLES (MOBILIARIO Y EQUIPO)"]; // V361 (H9)
+var MTZ_SEED_TIPOS=["MATERIALES Y SUMINISTROS","SERVICIOS","EVENTOS Y FESTIVIDADES","MTTO DE VEHICULOS","PAGO DE SERVICIOS (TELEFONO, LUZ, AGUA, INTERNET)","APOYOS ECONOMICOS","DONACIONES A TERCEROS","VIÁTICOS","BIENES MUEBLES (MOBILIARIO Y EQUIPO)","COMBUSTIBLES"]; // V361 (H9) · V365 (CB.2): COMBUSTIBLES
 // Celda: "V", "V:regla", "V:monto:50000", con "|nota" opcional al final.
 var MTZ_SEED=[
-  ["SOLICITUD DEL ÁREA",["O","O","O","O","O","O","O","O","O"]],
-  ["REQUISICIÓN",["M:nivel_bc","M:nivel_bc","O","M:nivel_bc","-","-","M:especie","-","M:nivel_bc"]],
-  ["OFICIO DE SUFICIENCIA PRESUPUESTAL",["O","O","O","O","O","O","O","O","O"]],
-  ["COTIZACIÓN(ES)",["M:nivel_bc","M:nivel_bc","O","M:nivel_bc","-","-","M:especie","-","M:nivel_bc"]],
-  ["DICTAMEN DE PROCEDENCIA",["M:excepcion55","M:excepcion55","M:excepcion55|artistas = art. 55","-","-","-","-","-","M:excepcion55"]],
-  ["AUTORIZACIÓN DEL COMITÉ",["M:excepcion55","M:excepcion55","M:excepcion55","-","-","-","-","-","M:excepcion55"]],
-  ["CONTRATO",["M:supuestos_contrato","M:supuestos_contrato","O|artistas o renta","O|servicio recurrente","-","-","M:otro|según la donación","-","M:supuestos_contrato"]],
-  ["ORDEN DE COMPRA / PEDIDO",["M:nivel_bc","M:nivel_bc","O","O","-","-","M:especie","-","M:nivel_bc"]],
-  ["OPINIÓN DE CUMPLIMIENTO SAT 32-D",["R:con_contrato","R:con_contrato","R:con_contrato","R:con_contrato","-","-","R:con_contrato","-","R:con_contrato"]],
-  ["VALE DE ENTREGA",["O","-","-","O|refacciones","-","-","O|en especie","-","O"]],
-  ["ACTA DE ENTREGA-RECEPCIÓN",["-","O","O","O|servicio","-","-","O","-","-"]],
-  ["EVIDENCIA FOTOGRÁFICA",["O","O","O","O","-","O","O","-","O"]],
-  ["BITÁCORA DE APLICACIÓN",["M:otro|pintura, material eléctrico","-","-","O","-","-","-","-","-"]],
-  ["FACTURA (XML + PDF)",["O","O","O","O","O","-","M:especie","M:otro|gastos con CFDI","O"]],
-  ["RECIBO FIRMADO DEL BENEFICIARIO + INE",["-","-","-","-","-","O","O","O","-"]],
-  ["CONSTANCIA DE DONACIÓN",["-","-","-","-","-","-","O","-","-"]],
-  ["ACTA DE CABILDO",["-","-","-","-","-","-","M:monto:50000","-","-"]],
-  ["EVIDENCIA EN REDES SOCIALES",["-","-","O","-","-","-","M:otro","-","-"]],
-  ["INFORME DE ACTIVIDADES / COMISIÓN",["-","-","O","-","-","-","-","O","-"]],
-  ["ORDEN DE PAGO",["O","O","O","O","O","O","O","O","O"]],
-  ["COMPROBANTE DE PAGO",["O","O","O","O","O","O","O","O","O"]], // V332: transferencia o cheque (se sube); en caja chica no aplica
-  ["RESGUARDO DE BIENES MUEBLES",["-","-","-","-","-","-","-","-","M:resguardo_uma"]] // V361: lo firma el titular del área; se agrega al final para no mover los id de la precarga
+  ["SOLICITUD DEL ÁREA",["O","O","O","O","O","O","O","O","O","O"]],
+  ["REQUISICIÓN",["M:nivel_bc","M:nivel_bc","O","M:nivel_bc","-","-","M:especie","-","M:nivel_bc","O"]],
+  ["OFICIO DE SUFICIENCIA PRESUPUESTAL",["O","O","O","O","O","O","O","O","O","O"]],
+  ["COTIZACIÓN(ES)",["M:nivel_bc","M:nivel_bc","O","M:nivel_bc","-","-","M:especie","-","M:nivel_bc","-"]],
+  ["DICTAMEN DE PROCEDENCIA",["M:excepcion55","M:excepcion55","M:excepcion55|artistas = art. 55","-","-","-","-","-","M:excepcion55","M:excepcion55"]],
+  ["AUTORIZACIÓN DEL COMITÉ",["M:excepcion55","M:excepcion55","M:excepcion55","-","-","-","-","-","M:excepcion55","M:excepcion55"]],
+  ["CONTRATO",["M:supuestos_contrato","M:supuestos_contrato","O|artistas o renta","O|servicio recurrente","-","-","M:otro|según la donación","-","M:supuestos_contrato","O|contrato abierto anual"]],
+  ["ORDEN DE COMPRA / PEDIDO",["M:nivel_bc","M:nivel_bc","O","O","-","-","M:especie","-","M:nivel_bc","O|pedido abierto de la quincena"]],
+  ["OPINIÓN DE CUMPLIMIENTO SAT 32-D",["R:con_contrato","R:con_contrato","R:con_contrato","R:con_contrato","-","-","R:con_contrato","-","R:con_contrato","R:con_contrato"]],
+  ["VALE DE ENTREGA",["O","-","-","O|refacciones","-","-","O|en especie","-","O","-"]],
+  ["ACTA DE ENTREGA-RECEPCIÓN",["-","O","O","O|servicio","-","-","O","-","-","-"]],
+  ["EVIDENCIA FOTOGRÁFICA",["O","O","O","O","-","O","O","-","O","-"]],
+  ["BITÁCORA DE APLICACIÓN",["M:otro|pintura, material eléctrico","-","-","O","-","-","-","-","-","-"]],
+  ["FACTURA (XML + PDF)",["O","O","O","O","O","-","M:especie","M:otro|gastos con CFDI","O","O"]],
+  ["RECIBO FIRMADO DEL BENEFICIARIO + INE",["-","-","-","-","-","O","O","O","-","-"]],
+  ["CONSTANCIA DE DONACIÓN",["-","-","-","-","-","-","O","-","-","-"]],
+  ["ACTA DE CABILDO",["-","-","-","-","-","-","M:monto:50000","-","-","-"]],
+  ["EVIDENCIA EN REDES SOCIALES",["-","-","O","-","-","-","M:otro","-","-","-"]],
+  ["INFORME DE ACTIVIDADES / COMISIÓN",["-","-","O","-","-","-","-","O","-","-"]],
+  ["ORDEN DE PAGO",["O","O","O","O","O","O","O","O","O","O"]],
+  ["COMPROBANTE DE PAGO",["O","O","O","O","O","O","O","O","O","O"]], // V332: transferencia o cheque (se sube); en caja chica no aplica
+  ["RESGUARDO DE BIENES MUEBLES",["-","-","-","-","-","-","-","-","M:resguardo_uma","-"]] // V361: lo firma el titular del área; se agrega al final para no mover los id de la precarga
 ];
 // V332: orden del proceso para mostrar la matriz y el expediente (las
 // versiones guardadas conservan su propio orden; aquí solo se presenta).
@@ -16429,6 +16624,11 @@ async function pullFondoRev(){
 // ═══════════════════════════════════════════════════════════
 // CATÁLOGO: VEHÍCULOS
 // ═══════════════════════════════════════════════════════════
+// V366 (CV.1, sección 5G punto 16): catálogo único de vehículos para los vales
+// de combustible y el mantenimiento. Copia local en egresos_vehiculos y tabla
+// «vehiculos» en Supabase (una fila por municipio y eco; el registro en «data»).
+// Lo administra Parque vehicular (permiso «parque»), no solo el Administrador.
+// Campos nuevos: fondo (el vale de carga lo toma de aquí) y tipo de combustible.
 function getVehiculosDB(){
   return lsGet("egresos_vehiculos", COMB_VEHICULOS.map(function(v){
     return Object.assign({},v,{activo:true});
@@ -16442,76 +16642,145 @@ function vehActualizarArray(){
   COMB_VEHICULOS.length=0;
   db.forEach(function(v){ COMB_VEHICULOS.push(v); });
 }
+function vehPuedeEditar(){ return !!(SE&&SE.p&&(SE.p.parque||SE.p.cfg)); }
+function vehBuscar(eco){ eco=parseInt(eco,10); return getVehiculosDB().filter(function(v){return parseInt(v.eco,10)===eco;})[0]||null; }
+function vehFila(v){ return {eco:parseInt(v.eco,10), data:v, activo:v.activo!==false, usuario:SE?SE.nombre:"", actualizado_en:new Date().toISOString()}; }
+// Sube a Supabase los vehículos indicados. Sin la tabla (migración pendiente) avisa una sola vez.
+async function vehSubir(lista){
+  try{
+    initSupa();
+    if(!supa||!lista||!lista.length) return true;
+    var res=await supa.from('vehiculos').upsert(lista.map(vehFila),{onConflict:'municipio_id,eco'});
+    if(res.error){
+      avisoSupabase('catálogo de vehículos', /vehiculos/i.test(res.error.message||"")&&/schema cache|does not exist/i.test(res.error.message||"")
+        ?"falta aplicar la migración 2026-12-09_crear_vehiculos.sql en Supabase":res.error.message);
+      return false;
+    }
+    return true;
+  }catch(e){ avisoSupabase('catálogo de vehículos', e.message); return false; }
+}
+// Se llama desde pullCatalogos(). Si la tabla está vacía, sube la lista de esta computadora.
+async function pullVehiculos(){
+  var r=await supa.from('vehiculos').select('eco,data,activo').order('eco');
+  if(r.error){ avisoSupabase('catálogo de vehículos', r.error.message, /schema cache|does not exist/i.test(r.error.message||"")); return 0; }
+  if(!(r.data||[]).length){ await vehSubir(getVehiculosDB()); return 0; }
+  var lista=r.data.map(function(f){ return Object.assign({},f.data||{},{eco:parseInt(f.eco,10),activo:f.activo!==false}); });
+  setVehiculosDB(lista);
+  try{ if(document.getElementById("veh-tbody")) rCatVehiculos(); }catch(e){}
+  return lista.length;
+}
 
 function rCatVehiculos(){
-  var q=(document.getElementById("veh-q")||{value:""}).value.toLowerCase();
-  var lista=getVehiculosDB().filter(function(v){
-    if(q&&!(v.eco+v.desc+v.area+(v.placa||"")).toLowerCase().includes(q)) return false;
-    return true;
-  });
   var tb=document.getElementById("veh-tbody");
   if(!tb) return;
+  var ed=vehPuedeEditar();
+  var bt=document.getElementById("veh-botones");
+  if(bt) bt.innerHTML=ed?"<button class='btn bp' onclick='vehNuevo()'>➕ Nuevo vehículo</button>":"<span style='font-size:12px;color:var(--text3);'>🔒 Solo consulta</span>";
+  var todos=getVehiculosDB();
+  var sinF=todos.filter(function(v){return v.activo!==false&&!v.fondo;}).length;
+  var av=document.getElementById("veh-aviso");
+  if(av) av.innerHTML=sinF?"<div style='background:#fff7ed;border:1px solid #fdba74;border-left:4px solid #f97316;border-radius:8px;padding:10px 14px;margin-bottom:12px;font-size:12px;'>⚠️ <b>"+sinF+"</b> vehículo(s) activo(s) sin fondo. El vale de carga de combustible toma el fondo del vehículo: captúralo con ✏️ Editar.</div>":"";
+  var q=((document.getElementById("veh-q")||{}).value||"").toLowerCase(), fe=(document.getElementById("veh-f-est")||{}).value||"";
+  var lista=todos.filter(function(v){
+    var act=v.activo!==false;
+    if(fe==="A"&&!act) return false;
+    if(fe==="I"&&act) return false;
+    if(fe==="SF"&&(!act||v.fondo)) return false;
+    if(q&&!(v.eco+" "+v.desc+" "+v.area+" "+(v.placa||"")+" "+(v.fondo||"")+" "+(v.comb||"")).toLowerCase().includes(q)) return false;
+    return true;
+  }).sort(function(a,b){return (parseInt(a.eco,10)||0)-(parseInt(b.eco,10)||0);});
   if(!lista.length){
-    tb.innerHTML="<tr><td colspan='6' style='text-align:center;color:var(--text3);padding:20px;'>Sin vehículos</td></tr>";
+    tb.innerHTML="<tr><td colspan='8' style='text-align:center;color:var(--text3);padding:20px;'>Sin vehículos</td></tr>";
     return;
   }
-  tb.innerHTML=lista.map(function(v,i){
+  tb.innerHTML=lista.map(function(v){
     var activo=v.activo!==false;
     return "<tr style='"+(activo?"":"opacity:.55;")+"'>"+
-      "<td style='text-align:center;font-weight:700;color:var(--vino);'>"+v.eco+"</td>"+
-      "<td style='font-size:11px;'>"+v.desc+"</td>"+
-      "<td style='font-size:11px;font-family:monospace;'>"+( v.placa||"—")+"</td>"+
-      "<td style='font-size:11px;'>"+v.area+"</td>"+
-      "<td style='text-align:center;'><span class='sb "+(activo?"sc":"sp")+"' style='font-size:10px;'>"+(activo?"ACTIVO":"INACTIVO")+"</span></td>"+
-      "<td style='text-align:center;white-space:nowrap;'>"+
-        "<button class='btn bw btm' onclick='vehEditar("+i+")'>✏️ Editar</button> "+
-        "<button class='btn bo btm' onclick='vehToggle("+i+")'>"+(activo?"⏸":"✅")+"</button>"+
+      "<td style='text-align:center;font-weight:700;color:var(--vino);'>"+hiEsc(v.eco)+"</td>"+
+      "<td style='font-size:11px;'>"+hiEsc(v.desc)+([v.marca,v.anio,v.color].filter(function(x){return x&&x!=="N/A";}).length?"<div style='font-size:10px;color:var(--text3);'>"+hiEsc([v.marca,v.anio,v.color].filter(function(x){return x&&x!=="N/A";}).join(" · "))+"</div>":"")+"</td>"+
+      "<td style='font-size:11px;font-family:monospace;'>"+hiEsc(v.placa||"—")+"</td>"+
+      "<td style='font-size:11px;'>"+hiEsc(v.area)+"</td>"+
+      "<td style='font-size:11px;'>"+(v.fondo?hiEsc(v.fondo):(activo?"<span style='color:#c2410c;font-weight:700;'>Sin fondo</span>":"—"))+"</td>"+
+      "<td style='font-size:11px;'>"+hiEsc(v.comb||"—")+"</td>"+
+      "<td style='text-align:center;'><span class='sb "+(activo?"sa":"sz")+"' style='font-size:10px;'>"+(activo?"ACTIVO":"INACTIVO")+"</span></td>"+
+      "<td style='text-align:center;white-space:nowrap;'>"+(ed?
+        "<button class='btn bw btm' onclick='vehEditar("+parseInt(v.eco,10)+")'>✏️ Editar</button> "+
+        "<button class='btn bo btm' title='"+(activo?"Desactivar":"Activar")+"' onclick='vehToggle("+parseInt(v.eco,10)+")'>"+(activo?"⏸":"✅")+"</button>":"")+
       "</td>"+
     "</tr>";
   }).join("");
 }
-
-function vehEditar(idx){
-  var lista=getVehiculosDB();
-  var v=lista[idx];
-  if(!v) return;
-  document.getElementById("m-veh-titulo").textContent="✏️ Editar Vehículo";
-  document.getElementById("veh-edit-eco").value=idx;
+function vehLlenarForm(v){
+  v=v||{};
+  var fondos=getFondos().filter(function(f){return f.activo!==false||f.nombre===v.fondo;});
+  document.getElementById("veh-fondo").innerHTML="<option value=''>Seleccionar</option>"+fondos.map(function(f){
+    return "<option"+(f.nombre===v.fondo?" selected":"")+">"+hiEsc(f.nombre)+"</option>";
+  }).join("");
+  var areas=getVehiculosDB().map(function(x){return x.area;}).concat(USUARIOS.map(function(u){return u.area;}))
+    .filter(function(a,i,arr){return a&&arr.indexOf(a)===i;}).sort();
+  document.getElementById("veh-areas").innerHTML=areas.map(function(a){return "<option value='"+hiEsc(a)+"'>";}).join("");
   document.getElementById("veh-eco").value=v.eco||"";
-  document.getElementById("veh-placa").value=v.placa||"";
-  document.getElementById("veh-desc").value=v.desc||"";
-  document.getElementById("veh-area").value=v.area||"";
+  document.getElementById("veh-eco").readOnly=!!v.eco;               // el eco es la llave: no se cambia al editar
+  document.getElementById("veh-eco").style.background=v.eco?"#f5f5f5":"";
+  ["placa","desc","area","marca","anio","color"].forEach(function(k){ document.getElementById("veh-"+k).value=v[k]&&v[k]!=="N/A"?v[k]:""; });
+  document.getElementById("veh-comb").value=v.comb||"";
+}
+function vehNuevo(){
+  if(!vehPuedeEditar()){toast("Solo Parque vehicular o el Administrador editan el catálogo","err");return;}
+  document.getElementById("m-veh-titulo").firstChild.textContent="🚗 Nuevo Vehículo";
+  document.getElementById("veh-edit-eco").value="";
+  vehLlenarForm(null);
   om("m-vehiculo-nuevo");
 }
-
-function vehToggle(idx){
-  var lista=getVehiculosDB();
-  if(!lista[idx]) return;
-  lista[idx].activo=lista[idx].activo===false?true:false;
-  setVehiculosDB(lista);
-  rCatVehiculos();
-  toast((lista[idx].activo?"Activado":"Desactivado")+": Eco "+lista[idx].eco,"ok");
+function vehEditar(eco){
+  if(!vehPuedeEditar()){toast("Solo Parque vehicular o el Administrador editan el catálogo","err");return;}
+  var v=vehBuscar(eco); if(!v) return;
+  document.getElementById("m-veh-titulo").firstChild.textContent="✏️ Editar Vehículo · Eco "+v.eco;
+  document.getElementById("veh-edit-eco").value=v.eco;
+  vehLlenarForm(v);
+  om("m-vehiculo-nuevo");
 }
-
+function vehToggle(eco){
+  if(!vehPuedeEditar()){toast("Solo Parque vehicular o el Administrador editan el catálogo","err");return;}
+  var lista=getVehiculosDB(), v=lista.filter(function(x){return parseInt(x.eco,10)===parseInt(eco,10);})[0];
+  if(!v) return;
+  var act=v.activo===false;
+  if(!act&&!confirm("¿Desactivar el Eco "+v.eco+" ("+v.desc+")?\nYa no saldrá en los vales ni en las solicitudes de mantenimiento.")) return;
+  v.activo=act;
+  setVehiculosDB(lista); vehSubir([v]);
+  try{ registrarAutorizacion("VEHÍCULO","ECO "+v.eco,SE?SE.nombre:"",(act?"Activado":"Desactivado")+": "+v.desc); }catch(e){}
+  rCatVehiculos();
+  toast((act?"Activado":"Desactivado")+": Eco "+v.eco,"ok");
+}
 function vehGuardar(){
-  var eco=parseInt(document.getElementById("veh-eco").value)||0;
-  var placa=(document.getElementById("veh-placa").value||"").trim().toUpperCase();
-  var desc=(document.getElementById("veh-desc").value||"").trim().toUpperCase();
-  var area=(document.getElementById("veh-area").value||"").trim().toUpperCase();
-  if(!eco||!desc||!area){toast("Completa eco, descripción y área","err");return;}
-  var lista=getVehiculosDB();
-  var editIdx=document.getElementById("veh-edit-eco").value;
-  if(editIdx!==""){
-    lista[parseInt(editIdx)]=Object.assign(lista[parseInt(editIdx)],{eco:eco,placa:placa,desc:desc,area:area});
+  if(!vehPuedeEditar()){toast("Solo Parque vehicular o el Administrador editan el catálogo","err");return;}
+  var val=function(k){return (document.getElementById("veh-"+k).value||"").trim().toUpperCase();};
+  var eco=parseInt(document.getElementById("veh-eco").value,10)||0;
+  var d={placa:val("placa")||"N/A",desc:val("desc"),area:val("area"),fondo:(document.getElementById("veh-fondo").value||""),
+    comb:document.getElementById("veh-comb").value,marca:val("marca"),anio:val("anio"),color:val("color")};
+  if(!eco||!d.desc||!d.area){toast("Completa eco, descripción y área","err");return;}
+  if(!d.fondo){toast("Elige el fondo de las cargas de combustible de este vehículo","err");return;}
+  if(!d.comb){toast("Elige el tipo de combustible","err");return;}
+  var lista=getVehiculosDB(), editEco=document.getElementById("veh-edit-eco").value, v;
+  var usuario=SE?SE.nombre:"";
+  if(editEco!==""){
+    v=lista.filter(function(x){return parseInt(x.eco,10)===parseInt(editEco,10);})[0];
+    if(!v){toast("No se encontró el vehículo","err");return;}
+    var NOM={placa:"Placa",desc:"Descripción",area:"Área",fondo:"Fondo",comb:"Combustible",marca:"Marca",anio:"Año",color:"Color"};
+    var cambios=Object.keys(NOM).filter(function(k){return String(v[k]||"")!==String(d[k]||"");}).map(function(k){return NOM[k]+": "+(v[k]||"—")+" → "+(d[k]||"—");});
+    if(!cambios.length){toast("No hay cambios","err");return;}
+    Object.assign(v,d);
+    try{ registrarAutorizacion("VEHÍCULO","ECO "+v.eco,usuario,"Modificación: "+cambios.join(" · ")); }catch(e){}
     toast("Vehículo actualizado","ok");
   } else {
-    if(lista.some(function(v){return v.eco===eco;})){toast("Ya existe el eco "+eco,"err");return;}
-    lista.push({eco:eco,placa:placa,desc:desc,area:area,activo:true});
+    if(lista.some(function(x){return parseInt(x.eco,10)===eco;})){toast("Ya existe el eco "+eco,"err");return;}
+    v=Object.assign({eco:eco},d,{activo:true});
+    lista.push(v);
+    try{ registrarAutorizacion("VEHÍCULO","ECO "+eco,usuario,"Alta: "+d.desc+" · "+d.area+" · "+d.fondo); }catch(e){}
     toast("Vehículo agregado","ok");
   }
-  setVehiculosDB(lista);
+  setVehiculosDB(lista); vehSubir([v]);
   document.getElementById("veh-edit-eco").value="";
-  document.getElementById("m-veh-titulo").textContent="🚗 Nuevo Vehículo";
   cm("m-vehiculo-nuevo");
   rCatVehiculos();
 }
@@ -18344,6 +18613,695 @@ function mttoImprimirAcumulada(){
   w.document.write(html);w.document.close();w.print();
 }
 
+
+// ============================================================
+// V364 · CB.1 CONTRATOS ABIERTOS (sección 5G del plan)
+// ============================================================
+// Un contrato anual por proveedor y fondo, con monto mínimo y máximo.
+// La modalidad se calcula con el MÁXIMO ANUAL (no con cada quincena) para
+// no fraccionar (ASF 2328, Resultado 5). El ejercido suma las facturas de
+// combustible del mismo RFC y fondo dentro de la vigencia; desde CB.3 se
+// sumarán también las facturas ligadas a los expedientes de la quincena.
+// Avisos al 80 % y al 100 % del máximo. Se guarda por ejercicio
+// (egresos_contratos) y se sincroniza con la tabla contratos_abiertos.
+function getContratos(){ return lsGet("egresos_contratos",[]); }
+function setContratos(v){ lsSet("egresos_contratos",v); }
+function ctrPuedeEditar(){ return !!(SE&&SE.p&&(SE.p.adq||SE.p.cfg)); }
+function ctrHoy(){ var d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function ctrEstado(c){
+  if(c.cancelado) return "CANCELADO";
+  var h=ctrHoy();
+  if(c.ini&&h<c.ini) return "POR INICIAR";
+  if(c.fin&&h>c.fin) return "VENCIDO";
+  return "VIGENTE";
+}
+/** Modalidad por el monto máximo anual (sin IVA = máximo / 1.16), como suministro recurrente. */
+function ctrModalidad(c){
+  var max=Number(c.max)||0;
+  return sufCalcContratacion({fecha:c.ini||(EJERCICIO+"-01-01"),total:max,subtotal:max/1.16},["recurrente"]);
+}
+/** Facturas que cuentan contra el contrato: mismo RFC y fondo, fecha dentro de la vigencia. */
+function ctrFacturas(c){
+  var rfc=String(c.rfc||"").toUpperCase();
+  return getCombFacts().filter(function(f){
+    if(String(f.rfc||"").toUpperCase()!==rfc) return false;
+    if((f.fondo||"")!==(c.fondo||"")) return false;
+    var d=String(f.fecha||"").slice(0,10);
+    return (!c.ini||d>=c.ini)&&(!c.fin||d<=c.fin);
+  });
+}
+function ctrAvance(c){
+  var ej=ctrFacturas(c).reduce(function(s,f){return s+(Number(f.total)||0);},0);
+  ej=Math.round(ej*100)/100;
+  var max=Number(c.max)||0, min=Number(c.min)||0;
+  var pct=max>0?ej/max*100:0;
+  return {ejercido:ej, pct:pct, saldo:Math.round((max-ej)*100)/100, minAlcanzado:ej>=min,
+    alerta:pct>=100?"100":pct>=(getMontos(EJERCICIO).alertaPct||80)?"80":""};
+}
+/** Contrato vigente para un RFC + fondo en una fecha (lo usarán CB.2 y CB.4). */
+function ctrBuscar(rfc,fondo,fechaISO){
+  var d=String(fechaISO||ctrHoy()).slice(0,10), r=String(rfc||"").toUpperCase();
+  return getContratos().filter(function(c){
+    return !c.cancelado&&String(c.rfc).toUpperCase()===r&&c.fondo===fondo&&(!c.ini||d>=c.ini)&&(!c.fin||d<=c.fin);
+  })[0]||null;
+}
+function ctrGenFolio(fondo,ini){
+  var cl=opClaveFondo(fondo)||"GEN", anio=String(ini||EJERCICIO).slice(0,4), pref="CA-"+cl+"-"+anio+"-";
+  var n=getContratos().map(function(c){return String(c.folio||"");}).filter(function(f){return f.indexOf(pref)===0;})
+    .map(function(f){return parseInt(f.slice(pref.length),10)||0;}).reduce(function(a,b){return Math.max(a,b);},0);
+  return pref+String(n+1).padStart(2,"0");
+}
+
+function rContratos(){
+  var tb=document.getElementById("ctr-tbody"); if(!tb) return;
+  var ed=ctrPuedeEditar();
+  document.getElementById("ctr-botones").innerHTML=ed?"<button class='btn bp' onclick='ctrNuevo()'>➕ Nuevo contrato abierto</button>"
+    :"<span style='font-size:12px;color:var(--text3);'>🔒 Solo consulta</span>";
+  document.getElementById("ctr-sub").innerHTML="Ejercicio <b>"+EJERCICIO+"</b> · contrato anual por proveedor y fondo, con monto mínimo y máximo";
+  var q=((document.getElementById("ctr-q")||{}).value||"").toLowerCase(), fe=(document.getElementById("ctr-f-est")||{}).value||"";
+  var todos=getContratos();
+  // Avisos al 80 % y al 100 % del máximo (solo contratos no cancelados)
+  var av=todos.filter(function(c){return !c.cancelado;}).map(function(c){return {c:c,a:ctrAvance(c)};}).filter(function(x){return x.a.alerta;});
+  document.getElementById("ctr-avisos").innerHTML=av.map(function(x){
+    var lleno=x.a.alerta==="100";
+    return "<div style='background:"+(lleno?"#fff1f2":"#fff7ed")+";border:1px solid "+(lleno?"#fca5a5":"#fdba74")+";border-left:4px solid "+(lleno?"#dc2626":"#f97316")+";border-radius:8px;padding:10px 14px;margin-bottom:10px;font-size:12px;'>"
+      +(lleno?"⛔ ":"⚠️ ")+"<b>"+hiEsc(x.c.folio)+"</b> · "+hiEsc(x.c.prov)+" ("+hiEsc(x.c.fondo)+"): lleva <b>"+fmt(x.a.ejercido)+"</b> de "+fmt(x.c.max)+" (<b>"+x.a.pct.toFixed(1)+" %</b> del máximo). "
+      +(lleno?"Llegó al monto máximo: no se pueden ligar más facturas sin un convenio modificatorio.":"Se acerca al monto máximo del contrato.")+"</div>";
+  }).join("");
+  var lista=todos.filter(function(c){
+    if(fe&&ctrEstado(c)!==fe) return false;
+    if(q&&!((c.folio||"")+" "+(c.prov||"")+" "+(c.rfc||"")+" "+(c.num||"")+" "+(c.fondo||"")).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  if(!lista.length){ tb.innerHTML="<tr><td colspan='10' style='text-align:center;color:var(--text3);padding:20px;'>"+(todos.length?"Ningún contrato con ese filtro":"Todavía no hay contratos abiertos en "+EJERCICIO)+"</td></tr>"; return; }
+  var COL={VIGENTE:"sa","POR INICIAR":"sc",VENCIDO:"sz",CANCELADO:"sr"};
+  tb.innerHTML=lista.map(function(c){
+    var est=ctrEstado(c), a=ctrAvance(c), m=ctrModalidad(c);
+    var colPct=a.alerta==="100"?"#dc2626":a.alerta==="80"?"#c2410c":"var(--text2)";
+    return "<tr style='"+(c.cancelado?"opacity:.55;":"")+"'>"
+      +"<td style='font-weight:700;color:var(--vino);white-space:nowrap;'>"+hiEsc(c.folio)+"<div style='font-size:10px;color:var(--text3);font-weight:400;'>"+hiEsc(c.num)+"</div></td>"
+      +"<td>"+hiEsc(c.prov)+"<div style='font-size:10px;color:var(--text3);font-family:monospace;'>"+hiEsc(c.rfc)+"</div><div style='font-size:10px;color:var(--text3);'>"+hiEsc(c.tipo)+"</div></td>"
+      +"<td style='font-size:11px;'>"+hiEsc(c.fondo)+"</td>"
+      +"<td style='font-size:11px;white-space:nowrap;'>"+hiEsc(c.ini)+"<br>"+hiEsc(c.fin)+"</td>"
+      +"<td style='text-align:right;'>"+fmt(c.min)+"</td>"
+      +"<td style='text-align:right;font-weight:700;'>"+fmt(c.max)+"</td>"
+      +"<td style='font-size:11px;'>"+hiEsc(m.modalidad)+(m.participacionOIC?"<div style='font-size:10px;color:var(--text3);'>Participación del OIC</div>":"")+"</td>"
+      +"<td style='text-align:right;white-space:nowrap;'>"+fmt(a.ejercido)+"<div style='font-size:10px;font-weight:700;color:"+colPct+";'>"+a.pct.toFixed(1)+" %</div>"
+        +(!a.minAlcanzado&&!c.cancelado?"<div style='font-size:10px;color:var(--text3);'>abajo del mínimo</div>":"")
+        +(function(){ var n=csolDelContrato(c).length; return n?"<div style='font-size:10px;color:var(--text3);'>Solicitado: "+fmt(csolComprometido(c))+" ("+n+" quinc.)</div>":""; })()+"</td>"
+      +"<td style='text-align:center;'><span class='sb "+(COL[est]||"sz")+"' style='font-size:10px;'>"+est+"</span></td>"
+      +"<td style='text-align:center;white-space:nowrap;'>"
+        +(c.pdf?"<button class='btn bw btm' title='Ver contrato firmado' onclick=\"stAbrir('"+hiEsc(c.pdf)+"')\">📄</button> ":"")
+        +(ed&&SE.p.sol&&!c.cancelado&&c.tipo==="COMBUSTIBLES"&&ctrEstado(c)!=="VENCIDO"?"<button class='btn bp btm' title='Solicitud de combustible de una quincena' onclick=\"csolNuevo('"+hiEsc(c.id)+"')\">⛽ Quincena</button> ":"")
+        +(ed&&!c.cancelado?"<button class='btn bw btm' onclick=\"ctrEditar('"+hiEsc(c.id)+"')\">✏️ Editar</button> <button class='btn bo btm' title='Cancelar contrato' onclick=\"ctrCancelar('"+hiEsc(c.id)+"')\">⛔</button>":"")
+      +"</td></tr>";
+  }).join("");
+}
+
+function ctrLlenarFondos(sel){
+  var el=document.getElementById("ctr-fondo");
+  el.innerHTML="<option value=''>Seleccionar</option>"+getFondos().filter(function(f){return f.activo||f.nombre===sel;}).map(function(f){
+    return "<option"+(f.nombre===sel?" selected":"")+">"+hiEsc(f.nombre)+"</option>";
+  }).join("");
+}
+function ctrNuevo(){
+  if(!ctrPuedeEditar()){toast("No tienes permiso para registrar contratos","err");return;}
+  document.getElementById("ctr-id").value="";
+  document.getElementById("ctr-m-tit").firstChild.textContent="📑 Nuevo contrato abierto";
+  ctrLlenarFondos("");
+  document.getElementById("ctr-tipo").value="COMBUSTIBLES";
+  ["prov","rfc","num","firma","min","max","obj"].forEach(function(k){document.getElementById("ctr-"+k).value="";});
+  document.getElementById("ctr-ini").value=EJERCICIO+"-01-01";
+  document.getElementById("ctr-fin").value=EJERCICIO+"-12-31";
+  document.getElementById("ctr-pdf").value=""; document.getElementById("ctr-pdf-act").innerHTML="";
+  ctrCalcular(); om("m-ctr");
+}
+function ctrEditar(id){
+  var c=getContratos().filter(function(x){return x.id===id;})[0]; if(!c) return;
+  document.getElementById("ctr-id").value=c.id;
+  document.getElementById("ctr-m-tit").firstChild.textContent="📑 Contrato abierto "+c.folio;
+  ctrLlenarFondos(c.fondo);
+  document.getElementById("ctr-tipo").value=c.tipo||"COMBUSTIBLES";
+  ["prov","rfc","num","firma","ini","fin","min","max","obj"].forEach(function(k){document.getElementById("ctr-"+k).value=c[k]!=null?c[k]:"";});
+  document.getElementById("ctr-pdf").value="";
+  document.getElementById("ctr-pdf-act").innerHTML=c.pdf?"Ya tiene contrato firmado: <a href='#' onclick=\"stAbrir('"+hiEsc(c.pdf)+"');return false;\">ver PDF</a>. Si eliges otro archivo, lo reemplaza.":"";
+  ctrCalcular(); om("m-ctr");
+}
+function ctrLeer(){
+  var v=function(k){return String((document.getElementById("ctr-"+k)||{}).value||"").trim();};
+  return {tipo:v("tipo"),fondo:v("fondo"),prov:v("prov").toUpperCase(),rfc:v("rfc").toUpperCase(),num:v("num"),firma:v("firma"),
+    ini:v("ini"),fin:v("fin"),min:parseFloat(v("min"))||0,max:parseFloat(v("max"))||0,obj:v("obj")};
+}
+var CTR_RFC_RE=/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/;
+function ctrCalcular(){
+  var out=document.getElementById("ctr-calc"); if(!out) return;
+  var d=ctrLeer();
+  if(!(d.max>0)){ out.innerHTML="<span style='color:var(--text3);'>Captura el monto máximo para ver la modalidad de contratación.</span>"; return; }
+  var m=ctrModalidad(d), h="";
+  h+="<div style='background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:10px 14px;'>"
+    +"Máximo anual sin IVA: <b>"+mtoFmt(m.sinIva)+"</b><br>Modalidad por el máximo anual: <b>"+hiEsc(m.modalidad)+"</b>"
+    +(m.participacionOIC?" · participación del <b>OIC</b> obligatoria":"")
+    +"<br><span style='color:var(--text3);'>Una quincena (≈ "+mtoFmt(d.max/24)+") no cambia la modalidad: se decide con el monto anual.</span>";
+  if(m.alertaFracc) h+="<br><span style='color:#b45309;'>⚠️ El máximo está arriba del "+(getMontos(m.ejercicio).alertaPct||80)+" % del máximo de adjudicación directa ("+mtoFmt(m.adMax)+").</span>";
+  h+="</div>";
+  var err=[];
+  if(d.min>d.max) err.push("El monto mínimo no puede ser mayor que el máximo.");
+  if(d.ini&&d.fin&&d.fin<d.ini) err.push("La vigencia termina antes de empezar.");
+  if(d.rfc&&!CTR_RFC_RE.test(d.rfc)) err.push("El RFC no tiene el formato correcto.");
+  if(err.length) h+="<div style='color:#dc2626;margin-top:6px;'>"+err.map(hiEsc).join("<br>")+"</div>";
+  out.innerHTML=h;
+}
+async function ctrGuardar(){
+  if(!ctrPuedeEditar()){toast("No tienes permiso para registrar contratos","err");return;}
+  var d=ctrLeer(), id=document.getElementById("ctr-id").value;
+  var falta=[["fondo","Fondo"],["prov","Proveedor"],["rfc","RFC"],["num","Número de contrato"],["ini","Vigencia desde"],["fin","Vigencia hasta"]].filter(function(x){return !d[x[0]];});
+  if(falta.length){toast("Falta: "+falta.map(function(x){return x[1];}).join(", "),"err");return;}
+  if(!(d.min>0)||!(d.max>0)){toast("Captura el monto mínimo y el máximo","err");return;}
+  if(d.min>d.max){toast("El monto mínimo no puede ser mayor que el máximo","err");return;}
+  if(d.fin<d.ini){toast("La vigencia termina antes de empezar","err");return;}
+  if(!CTR_RFC_RE.test(d.rfc)){toast("Revisa el RFC del proveedor","err");return;}
+  var lista=getContratos();
+  // Un solo contrato abierto por proveedor y fondo con vigencias que se encimen
+  var dup=lista.filter(function(c){return c.id!==id&&!c.cancelado&&c.rfc===d.rfc&&c.fondo===d.fondo&&!(d.fin<c.ini||d.ini>c.fin);})[0];
+  if(dup){toast("Ya existe el contrato "+dup.folio+" con ese proveedor y fondo en esas fechas","err");return;}
+  var btn=document.getElementById("ctr-btn-g"); btn.disabled=true;
+  try{
+    var file=(document.getElementById("ctr-pdf").files||[])[0], ruta="";
+    var m=ctrModalidad(d), usuario=SE?SE.nombre:"";
+    var rec, idx=-1;
+    lista.forEach(function(c,i){if(c.id===id) idx=i;});
+    if(idx>=0){
+      var ant=lista[idx];
+      var NOM={tipo:"Tipo",fondo:"Fondo",prov:"Proveedor",rfc:"RFC",num:"Número",firma:"Firma",ini:"Desde",fin:"Hasta",min:"Mínimo",max:"Máximo",obj:"Objeto"};
+      var cambios=Object.keys(NOM).filter(function(k){return String(ant[k]==null?"":ant[k])!==String(d[k]);}).map(function(k){return NOM[k]+": "+(ant[k]||"—")+" → "+(d[k]||"—");});
+      if(!cambios.length&&!file){toast("No hay cambios","err");return;}
+      rec=Object.assign({},ant,d,{modalidad:m.modalidad,editadoPor:usuario,editadoEn:new Date().toISOString()});
+      if(cambios.length) try{ registrarAutorizacion("CONTRATO ABIERTO",rec.folio,usuario,"Modificación: "+cambios.join(" · ")); }catch(e){}
+    } else {
+      rec=Object.assign({id:"CA"+Date.now(),folio:ctrGenFolio(d.fondo,d.ini)},d,{modalidad:m.modalidad,registradoPor:usuario,fecha_registro:new Date().toISOString()});
+      try{ registrarAutorizacion("CONTRATO ABIERTO",rec.folio,usuario,"Alta: "+rec.prov+" · "+rec.fondo+" · máximo "+fmt(rec.max)+" · "+m.modalidad); }catch(e){}
+    }
+    if(file){
+      initSupa();
+      try{ ruta=await stSubir(file,stRuta("contratos",rec.folio,file.name),false); rec.pdf=ruta; rec.pdfNombre=file.name; }
+      catch(e){ toast("El contrato se guardó, pero el PDF no se pudo subir: "+e.message,"err"); }
+    }
+    if(idx>=0) lista[idx]=rec; else lista.unshift(rec);
+    setContratos(lista);
+    cm("m-ctr"); rContratos();
+    toast("Contrato "+rec.folio+" guardado","ok");
+  } finally { btn.disabled=false; }
+}
+function ctrCancelar(id){
+  var lista=getContratos(), c=lista.filter(function(x){return x.id===id;})[0]; if(!c) return;
+  var motivo=prompt("Cancelar el contrato "+c.folio+" ("+c.prov+").\nEscribe el motivo:");
+  if(motivo===null) return;
+  motivo=motivo.trim(); if(!motivo){toast("Escribe el motivo de la cancelación","err");return;}
+  c.cancelado=true; c.motivoCancelacion=motivo; c.canceladoPor=SE?SE.nombre:""; c.canceladoEn=new Date().toISOString();
+  setContratos(lista);
+  try{ registrarAutorizacion("CONTRATO ABIERTO",c.folio,SE?SE.nombre:"","Cancelado: "+motivo); }catch(e){}
+  rContratos(); toast("Contrato "+c.folio+" cancelado","ok");
+}
+
+// ============================================================
+// V365 · CB.2 SOLICITUD DE COMBUSTIBLE POR QUINCENA Y FONDO
+// ============================================================
+// Se crea desde el contrato abierto (COMBUSTIBLES, vigente). Va precargada:
+// tipo COMBUSTIBLES, área PARQUE VEHICULAR, partida 26103, fondo del
+// contrato y suministro recurrente. Una por contrato y quincena. La autoriza
+// el Autorizador como cualquier solicitud (decisión de Erendira, 9 dic 2026);
+// al autorizarla ya va clasificada y se genera la requisición por el monto
+// estimado, que llega a Suficiencia (la partida 26103 aparece sugerida).
+var CSOL_MESES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+var CSOL_PARTIDA="26103";
+/** "2027-1-2" → {clave, ini, fin, label} */
+function csolQuincena(clave){
+  var p=String(clave||"").split("-"), y=+p[0], m=+p[1], q=+p[2];
+  if(!y||!m||!q) return null;
+  var mm=String(m).padStart(2,"0"), ult=new Date(y,m,0).getDate();
+  return {clave:clave, ini:y+"-"+mm+"-"+(q===1?"01":"16"), fin:y+"-"+mm+"-"+(q===1?"15":String(ult)),
+    label:(q===1?"1ª":"2ª")+" quincena de "+CSOL_MESES[m-1]+" "+y};
+}
+function csolNoCuenta(s){ return /RECHAZ|CANCEL/.test(String(s.estado||"")); }
+function csolDelContrato(c){ return getSols().filter(function(s){ return s.comb&&s.comb.contratoId===c.id&&!csolNoCuenta(s); }); }
+/** Monto ya solicitado contra el contrato (estimados de las quincenas). */
+function csolComprometido(c,excluirId){
+  return Math.round(csolDelContrato(c).filter(function(s){return s.id!==excluirId;})
+    .reduce(function(t,s){return t+(Number(s.comb.estimado)||0);},0)*100)/100;
+}
+function csolNuevo(id){
+  var c=getContratos().filter(function(x){return x.id===id;})[0]; if(!c) return;
+  if(!ctrPuedeEditar()||!(SE.p.sol)){toast("No tienes permiso para crear la solicitud","err");return;}
+  if(c.cancelado||ctrEstado(c)==="VENCIDO"){toast("El contrato "+c.folio+" no está vigente","err");return;}
+  document.getElementById("csol-ctr").value=c.id;
+  var usadas={}; csolDelContrato(c).forEach(function(s){usadas[s.comb.quincena]=s.folio;});
+  var y0=+String(c.ini).slice(0,4), y1=+String(c.fin).slice(0,4), opts="<option value=''>Seleccionar quincena</option>";
+  for(var y=y0;y<=y1;y++) for(var m=1;m<=12;m++) for(var q=1;q<=2;q++){
+    var Q=csolQuincena(y+"-"+m+"-"+q);
+    if(Q.fin<c.ini||Q.ini>c.fin) continue;               // fuera de la vigencia del contrato
+    opts+="<option value='"+Q.clave+"'"+(usadas[Q.clave]?" disabled":"")+">"+Q.label+(usadas[Q.clave]?" — ya solicitada ("+usadas[Q.clave]+")":"")+"</option>";
+  }
+  document.getElementById("csol-q").innerHTML=opts;
+  document.getElementById("csol-fecha").value=ccHoyLocal();
+  document.getElementById("csol-monto").value="";
+  // Programa: FORTAMUN solo acciones; los demás fondos solo capítulos (regla V306). Sugerido: capítulo 2000.
+  var fort=compEsFortamun(c.fondo);
+  var progs=getProgs().filter(function(p){return p.activo!==false;}).map(function(p){return p.clave+" "+p.desc;})
+    .filter(function(v){return compEsAccion(v)===fort;});
+  var sug=fort?(progs.filter(function(v){return /COMBUST/i.test(v);})[0]||""):(progs.filter(function(v){return v.indexOf("2000 ")===0;})[0]||"");
+  document.getElementById("csol-prog").innerHTML="<option value=''>"+(fort&&!progs.length?"Sin acciones FORTAMUN cargadas para "+EJERCICIO:"Seleccionar")+"</option>"
+    +progs.map(function(v){return "<option value='"+hiEsc(v)+"'"+(v===sug?" selected":"")+">"+hiEsc(v)+"</option>";}).join("");
+  document.getElementById("csol-info").innerHTML="Contrato abierto <b>"+hiEsc(c.folio)+"</b> ("+hiEsc(c.num)+") · "+hiEsc(c.prov)+" · RFC "+hiEsc(c.rfc)
+    +"<br>Fondo: <b>"+hiEsc(c.fondo)+"</b> · vigencia "+hiEsc(c.ini)+" a "+hiEsc(c.fin)+" · máximo "+fmt(c.max);
+  csolCalcular(); om("m-csol");
+}
+function csolCalcular(){
+  var out=document.getElementById("csol-calc"); if(!out) return;
+  var c=getContratos().filter(function(x){return x.id===document.getElementById("csol-ctr").value;})[0]; if(!c){out.innerHTML="";return;}
+  var Q=csolQuincena(document.getElementById("csol-q").value), monto=parseFloat(document.getElementById("csol-monto").value)||0;
+  var comp=csolComprometido(c), disp=Math.round((Number(c.max)-comp)*100)/100;
+  var h="<div style='background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:10px 14px;'>"
+    +(Q?"<b>Combustible "+Q.label+" – "+hiEsc(c.fondo)+"</b> ("+Q.ini+" al "+Q.fin+")<br>":"")
+    +"Ya solicitado contra el contrato: "+fmt(comp)+" · disponible del máximo: <b>"+fmt(disp)+"</b>";
+  if(monto>0) h+="<br>Estimado de esta quincena: <b>"+fmt(monto)+"</b> (sin IVA "+fmt(monto/1.16)+")";
+  h+="</div>";
+  if(monto>disp) h+="<div style='color:#dc2626;margin-top:6px;'>⛔ El estimado rebasa lo que queda del monto máximo del contrato.</div>";
+  out.innerHTML=h;
+}
+function csolGuardar(){
+  var c=getContratos().filter(function(x){return x.id===document.getElementById("csol-ctr").value;})[0]; if(!c) return;
+  var Q=csolQuincena(document.getElementById("csol-q").value);
+  var fecha=document.getElementById("csol-fecha").value, prog=document.getElementById("csol-prog").value;
+  var monto=Math.round((parseFloat(document.getElementById("csol-monto").value)||0)*100)/100;
+  if(!Q){toast("Selecciona la quincena","err");return;}
+  if(!fecha){toast("Captura la fecha de la solicitud","err");return;}
+  if(!prog){toast("Selecciona el programa presupuestal","err");return;}
+  if(!(monto>0)){toast("Captura el monto estimado de la quincena","err");return;}
+  if(Q.fin<c.ini||Q.ini>c.fin){toast("La quincena está fuera de la vigencia del contrato","err");return;}
+  var dup=csolDelContrato(c).filter(function(s){return s.comb.quincena===Q.clave;})[0];
+  if(dup){toast("Esa quincena ya tiene la solicitud "+dup.folio,"err");return;}
+  if(monto>Number(c.max)-csolComprometido(c)+0.005){toast("El estimado rebasa lo que queda del monto máximo del contrato "+c.folio,"err");return;}
+  var desc="COMBUSTIBLE "+Q.label.toUpperCase()+" – "+c.fondo+" · CONTRATO ABIERTO "+c.folio+" ("+c.prov+")";
+  var ahora=new Date().toISOString();
+  var sol={
+    id:String(Date.now()), folio:genFolio(fecha), fecha:fecha,
+    registrador:SE.nombre, area:"PARQUE VEHICULAR",
+    tipo:"COMBUSTIBLES", descripcion:desc, beneficiario:"",
+    esCajaChica:false, vehiculo:null, vehiculos:[],
+    estado:"PENDIENTE", nota:"", autorizadoPor:"", fechaAutorizacion:"", fechaRegistro:ahora,
+    // Clasificación precargada (no pasa por «Clasificación del gasto»)
+    fuente:c.fondo, programa:prog, tipoBien:"PRODUCTO", tipoFactura:"CON FACTURA", tipoPago:"CONTADO",
+    esPagoDirecto:false, siguientePaso:"REQUISICION_CONTADO",
+    comb:{contratoId:c.id, contratoFolio:c.folio, quincena:Q.clave, quincenaLabel:Q.label, ini:Q.ini, fin:Q.fin,
+      estimado:monto, partida:CSOL_PARTIDA, proveedor:c.prov, rfc:c.rfc}
+  };
+  var sols=getSols(); sols.unshift(sol);
+  if(!setSols(sols)){toast("Error al guardar la solicitud","err");return;}
+  cm("m-csol"); rContratos(); try{uBadges();}catch(e){}
+  toast("Solicitud "+sol.folio+" enviada a autorización · Combustible "+Q.label,"ok");
+}
+/** Al autorizar una solicitud de combustible: queda clasificada y se genera la requisición → Suficiencia. */
+function csolAlAutorizar(s){
+  if(!s||!s.comb||s.comb.reqFolio) return null;
+  var c=getContratos().filter(function(x){return x.id===s.comb.contratoId;})[0]||{};
+  var fecha=String(s.fechaAutorizacion||"").slice(0,10)||ccHoyLocal();
+  if(s.fecha&&fecha<s.fecha) fecha=s.fecha;
+  var total=Number(s.comb.estimado)||0, sub=Math.round(total/1.16*100)/100, iva=Math.round((total-sub)*100)/100;
+  var folio=genFolioReq(fecha);
+  var contr=c.id?ctrModalidad(c):sufCalcContratacion({fecha:fecha,total:total,subtotal:sub},["recurrente"]);
+  var req={
+    id:String(Date.now()+1), folio:folio, fecha:fecha,
+    solId:s.id, solFolio:s.folio, area:s.area, solicitante:s.registrador,
+    descripcion:s.descripcion, fondo:s.fuente||"", programa:s.programa||"",
+    tipoPago:s.tipoPago||"CONTADO", tipoBien:s.tipoBien||"PRODUCTO", tipoFactura:s.tipoFactura||"CON FACTURA",
+    esServicio:false, datosServicio:null,
+    productos:[{cantidad:"1",um:"LOTE",descripcion:"SUMINISTRO DE COMBUSTIBLE "+String(s.comb.quincenaLabel||"").toUpperCase()+" ("+s.comb.ini+" AL "+s.comb.fin+")",
+      uso:"PARQUE VEHICULAR · CONTRATO ABIERTO "+s.comb.contratoFolio,precio:String(sub),iepsPct:0,iva:true,importe:String(sub)}],
+    subtotal:sub, iva:iva, otros:0, total:total,
+    estado:"REQUISITADO", ordenGenerada:false, sufEstado:"PENDIENTE", sufHist:[],
+    partidaSugerida:s.comb.partida||CSOL_PARTIDA,
+    // La modalidad es la del contrato abierto (por su máximo anual), no la de la quincena
+    contratacion:Object.assign(contr,{por:s.registrador,fechaReg:new Date().toISOString(),contratoAbierto:s.comb.contratoFolio}),
+    comb:{contratoId:s.comb.contratoId, contratoFolio:s.comb.contratoFolio, quincena:s.comb.quincena},
+    xmlUUID:"", proveedor:s.comb.proveedor||c.prov||"", proveedorRFC:s.comb.rfc||c.rfc||"",
+    creadoPor:s.registrador, generadaAlAutorizar:SE?SE.nombre:"", fechaCreacion:new Date().toISOString()
+  };
+  var reqs=getReqs(); reqs.unshift(req);
+  if(!setReqs(reqs)) return null;
+  s.estado="REQUISITADO"; s.clasificadoPor=s.registrador; s.fechaClasificacion=s.fechaRegistro;
+  s.comb.reqId=req.id; s.comb.reqFolio=req.folio;
+  return req;
+}
+
+// ============================================================
+// V367 · CV.2 VALE DE CARGA DE COMBUSTIBLE (sección 5G, puntos 11 a 14)
+// ============================================================
+// Lo emite el responsable de cargas (permiso «parque») antes de ir a la
+// gasolinera: quién solicita (nombre y área), vehículo del catálogo,
+// operador, combustible e importe autorizado (litros opcionales). El fondo
+// sale del vehículo; el vale se liga a la solicitud de combustible de la
+// quincena de ese fondo (CB.2) y descuenta de su estimado. Sin suficiencia
+// otorgada no se emite, salvo que un Administrador lo libere con motivo
+// (Bitácora de Autorizaciones). Lo firma el responsable de cargas.
+// Se guarda por ejercicio (comb_vales) y en la tabla combustible_vales.
+// CV.3 lo completa con los litros e importe reales y el ticket.
+function getVales(){ return lsGet("comb_vales",[]); }
+function setVales(v){ return lsSet("comb_vales",v); }
+function vcPuede(){ return !!(SE&&SE.p&&(SE.p.parque||SE.p.cfg)); }
+function vcQuincenaDe(fecha){
+  var d=String(fecha||"").slice(0,10); if(!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  return csolQuincena(parseInt(d.slice(0,4),10)+"-"+parseInt(d.slice(5,7),10)+"-"+(parseInt(d.slice(8,10),10)<=15?1:2));
+}
+function vcImporteCuenta(v){ return v.estado==="COMPLETADO"&&v.importeReal!=null?Number(v.importeReal)||0:Number(v.importe)||0; }
+/** Situación de la quincena de un fondo: solicitud, suficiencia, estimado, usado en vales y saldo. */
+function vcSituacion(fondo,fecha,excluirId){
+  var Q=vcQuincenaDe(fecha), out={Q:Q,sol:null,req:null,suf:false,estimado:0,usado:0,saldo:0,motivo:""};
+  if(!Q){ out.motivo="Fecha no válida"; return out; }
+  out.sol=getSols().filter(function(s){ return s.comb&&s.fuente===fondo&&s.comb.quincena===Q.clave&&!csolNoCuenta(s); })[0]||null;
+  if(!out.sol){ out.motivo="No hay solicitud de combustible de la "+Q.label+" para "+fondo+" (se crea en Contratos abiertos → ⛽ Quincena)"; return out; }
+  out.req=out.sol.comb.reqId?getReqs().filter(function(r){return r.id===out.sol.comb.reqId;})[0]||null:null;
+  out.suf=!!(out.req&&out.req.sufEstado==="OTORGADA");
+  out.estimado=Number(out.req&&out.suf?(out.req.sufImporte||out.req.total):out.sol.comb.estimado)||0;
+  out.usado=Math.round(getVales().filter(function(v){return v.solId===out.sol.id&&v.estado!=="CANCELADO"&&v.id!==excluirId;})
+    .reduce(function(t,v){return t+vcImporteCuenta(v);},0)*100)/100;
+  out.saldo=Math.round((out.estimado-out.usado)*100)/100;
+  if(!out.suf) out.motivo="La solicitud "+out.sol.folio+" ("+Q.label+") "+(out.req?"está en Suficiencia ("+(out.req.sufEstado||"sin estado")+")":"todavía no está autorizada")+": aún no tiene suficiencia otorgada";
+  return out;
+}
+function vcVehiculos(){ return COMB_VEHICULOS.filter(function(v){return v.activo!==false;}).slice().sort(function(a,b){return (parseInt(a.eco,10)||0)-(parseInt(b.eco,10)||0);}); }
+
+function rVales(){
+  var tb=document.getElementById("vc-tbody"); if(!tb) return;
+  var ed=vcPuede();
+  document.getElementById("vc-botones").innerHTML=ed?"<button class='btn bp' onclick='vcNuevo()'>➕ Nuevo vale de carga</button>":"";
+  var todos=getVales();
+  // Filtros: quincena (por omisión la actual), fondo y estado
+  var selQ=document.getElementById("vc-f-q"), selF=document.getElementById("vc-f-fondo");
+  if(!selQ.options.length){
+    var qs={}; todos.forEach(function(v){ qs[v.quincena]=v.quincenaLabel; });
+    var hoyQ=vcQuincenaDe(ccHoyLocal()); if(hoyQ&&String(EJERCICIO)===hoyQ.clave.slice(0,4)) qs[hoyQ.clave]=hoyQ.label;
+    selQ.innerHTML="<option value=''>Todas las quincenas</option>"+Object.keys(qs).sort(function(a,b){
+      var pa=a.split("-").map(Number), pb=b.split("-").map(Number); return (pb[0]-pa[0])||(pb[1]-pa[1])||(pb[2]-pa[2]);
+    }).map(function(k){return "<option value='"+k+"'>"+hiEsc(qs[k])+"</option>";}).join("");
+    if(hoyQ&&qs[hoyQ.clave]) selQ.value=hoyQ.clave;
+  }
+  if(!selF.options.length) selF.innerHTML="<option value=''>Todos los fondos</option>"+getFondos().map(function(f){return "<option>"+hiEsc(f.nombre)+"</option>";}).join("");
+  var fq=selQ.value, ff=selF.value, fe=(document.getElementById("vc-f-est")||{}).value||"";
+  var q=((document.getElementById("vc-q")||{}).value||"").toLowerCase();
+  // Resumen de la quincena elegida por fondo: estimado con suficiencia, usado en vales y saldo
+  var res="";
+  if(fq){
+    var Q=csolQuincena(fq), fondos={};
+    getSols().forEach(function(s){ if(s.comb&&s.comb.quincena===fq&&!csolNoCuenta(s)) fondos[s.fuente]=1; });
+    todos.forEach(function(v){ if(v.quincena===fq&&v.estado!=="CANCELADO") fondos[v.fondo]=1; });
+    var filas=Object.keys(fondos).sort().map(function(fo){
+      var st=vcSituacion(fo,Q.ini);
+      var col=!st.sol||!st.suf?"#dc2626":st.saldo<0?"#dc2626":st.estimado>0&&st.saldo/st.estimado<0.2?"#c2410c":"#065f46";
+      return "<tr><td><b>"+hiEsc(fo)+"</b></td><td>"+(st.sol?hiEsc(st.sol.folio):"—")+"</td><td>"+(st.sol?(st.suf?"✅ otorgada":"⏳ pendiente"):"<span style='color:#dc2626;'>sin solicitud</span>")+"</td>"
+        +"<td style='text-align:right;'>"+fmt(st.estimado)+"</td><td style='text-align:right;'>"+fmt(st.usado)+"</td><td style='text-align:right;font-weight:700;color:"+col+";'>"+fmt(st.saldo)+"</td></tr>";
+    }).join("");
+    if(filas) res="<div class='card' style='margin-bottom:12px;'><div class='ct'>📊 "+hiEsc(Q.label)+" · saldo por fondo</div><div class='tw'><table style='font-size:12px;'><thead><tr><th>Fondo</th><th>Solicitud</th><th>Suficiencia</th><th style='text-align:right;'>Estimado</th><th style='text-align:right;'>En vales</th><th style='text-align:right;'>Saldo</th></tr></thead><tbody>"+filas+"</tbody></table></div></div>";
+  }
+  document.getElementById("vc-resumen").innerHTML=res;
+  var lista=todos.filter(function(v){
+    if(fq&&v.quincena!==fq) return false;
+    if(ff&&v.fondo!==ff) return false;
+    if(fe&&v.estado!==fe) return false;
+    if(q&&!((v.folio||"")+" eco "+v.eco+" "+(v.vehDesc||"")+" "+(v.solicitante||"")+" "+(v.area||"")+" "+(v.operador||"")).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  if(!lista.length){ tb.innerHTML="<tr><td colspan='9' style='text-align:center;color:var(--text3);padding:20px;'>"+(todos.length?"Ningún vale con ese filtro":"Todavía no hay vales de carga en "+EJERCICIO)+"</td></tr>"; return; }
+  var COL={EMITIDO:"sp",COMPLETADO:"sa",CANCELADO:"sr"};
+  tb.innerHTML=lista.map(function(v){
+    return "<tr style='"+(v.estado==="CANCELADO"?"opacity:.55;":"")+"'>"
+      +"<td style='font-weight:700;color:var(--vino);white-space:nowrap;'>"+hiEsc(v.folio)+(v.sinSuficiencia?"<div style='font-size:10px;color:#c2410c;font-weight:400;'>liberado sin suficiencia</div>":"")+"</td>"
+      +"<td style='white-space:nowrap;font-size:11px;'>"+hiEsc(v.fecha)+"<br>"+hiEsc(v.hora||"")+"</td>"
+      +"<td><b>Eco "+hiEsc(v.eco)+"</b><div style='font-size:10px;color:var(--text3);'>"+hiEsc(v.vehDesc)+" · "+hiEsc(v.placa||"S/P")+"</div></td>"
+      +"<td>"+hiEsc(v.solicitante)+"<div style='font-size:10px;color:var(--text3);'>"+hiEsc(v.area)+"</div></td>"
+      +"<td style='font-size:11px;'>"+hiEsc(v.operador)+"</td>"
+      +"<td style='font-size:11px;'>"+hiEsc(v.fondo)+"<div style='font-size:10px;color:var(--text3);'>"+hiEsc(v.quincenaLabel)+(v.solFolio?" · "+hiEsc(v.solFolio):"")+"</div></td>"
+      +"<td style='text-align:right;white-space:nowrap;'>"+fmt(v.importe)+(v.litros?"<div style='font-size:10px;color:var(--text3);'>"+Number(v.litros).toLocaleString("es-MX")+" L</div>":"")
+        +(v.estado==="COMPLETADO"?"<div style='font-size:10.5px;font-weight:700;margin-top:3px;color:"+(v.rebasaAutorizado?"#dc2626":"#065f46")+";'>Real: "+fmt(v.importeReal)+" · "+Number(v.litrosReal||0).toLocaleString("es-MX")+" L</div>":"")+"</td>"
+      +"<td style='text-align:center;'><span class='sb "+(COL[v.estado]||"sz")+"' style='font-size:10px;'>"+hiEsc(v.estado)+"</span>"
+        +(v.rebasaAutorizado?"<div style='font-size:10px;color:#dc2626;font-weight:700;margin-top:3px;'>⚠️ rebasa lo autorizado</div>":"")
+        +(v.rebasaQuincena?"<div style='font-size:10px;color:#c2410c;margin-top:2px;'>rebasa el estimado de la quincena</div>":"")+"</td>"
+      +"<td style='text-align:center;white-space:nowrap;'><button class='btn bw btm' title='Imprimir vale' onclick=\"vcImprimir('"+hiEsc(v.id)+"')\">🖨️</button>"
+        +(ed&&v.estado==="EMITIDO"?" <button class='btn bp btm' title='Capturar lo que se cargó' onclick=\"vccAbrir('"+hiEsc(v.id)+"')\">✅ Completar</button>":"")
+        +(v.ticketRuta?" <button class='btn bw btm' title='Ver ticket' onclick=\"stAbrir('"+hiEsc(v.ticketRuta)+"')\">📷</button>":"")
+        +(ed&&v.estado==="COMPLETADO"?" <button class='btn bw btm' title='Corregir lo capturado' onclick=\"vccAbrir('"+hiEsc(v.id)+"')\">✏️</button>":"")
+        +(ed&&v.estado==="EMITIDO"?" <button class='btn bo btm' title='Cancelar vale' onclick=\"vcCancelar('"+hiEsc(v.id)+"')\">⛔</button>":"")+"</td></tr>";
+  }).join("");
+}
+
+function vcNuevo(){
+  if(!vcPuede()){toast("Solo el responsable de cargas (Parque vehicular) emite vales","err");return;}
+  var vs=vcVehiculos();
+  document.getElementById("vc-veh").innerHTML="<option value=''>Seleccionar vehículo</option>"+vs.map(function(v){
+    var falta=!v.fondo?" — SIN FONDO":v.comb==="NO USA COMBUSTIBLE"?" — NO USA COMBUSTIBLE":"";
+    return "<option value='"+parseInt(v.eco,10)+"'"+(falta?" disabled":"")+">Eco "+hiEsc(v.eco)+" — "+hiEsc(v.desc)+" ("+hiEsc(v.placa||"S/P")+") · "+hiEsc(v.area)+falta+"</option>";
+  }).join("");
+  var nombres=USUARIOS.filter(function(u){return u.activo!==false;}).map(function(u){return u.nombre;}).filter(function(n,i,a){return n&&a.indexOf(n)===i;}).sort();
+  document.getElementById("vc-sol-lista").innerHTML=nombres.map(function(n){return "<option value='"+hiEsc(n)+"'>";}).join("");
+  var ops=getVales().map(function(v){return v.operador;}).filter(function(n,i,a){return n&&a.indexOf(n)===i;}).sort();
+  document.getElementById("vc-op-lista").innerHTML=ops.map(function(n){return "<option value='"+hiEsc(n)+"'>";}).join("");
+  var areas=COMB_VEHICULOS.map(function(x){return x.area;}).concat(USUARIOS.map(function(u){return u.area;})).filter(function(a,i,arr){return a&&arr.indexOf(a)===i;}).sort();
+  document.getElementById("veh-areas").innerHTML=areas.map(function(a){return "<option value='"+hiEsc(a)+"'>";}).join("");
+  document.getElementById("vc-fecha").value=ccHoyLocal();
+  ["sol","area","op","imp","lts","motivo"].forEach(function(k){document.getElementById("vc-"+k).value="";});
+  document.getElementById("vc-comb").value="";
+  vcCalcular(); om("m-vale");
+}
+function vcVehCambio(){
+  var v=vehBuscar(document.getElementById("vc-veh").value);
+  if(v){
+    var ar=document.getElementById("vc-area"); if(!ar.value||ar.dataset.auto==="1"){ ar.value=v.area||""; ar.dataset.auto="1"; }
+    if(v.comb&&v.comb!=="NO USA COMBUSTIBLE") document.getElementById("vc-comb").value=v.comb;
+  }
+  vcCalcular();
+}
+function vcCalcular(){
+  var out=document.getElementById("vc-calc"); if(!out) return;
+  var v=vehBuscar(document.getElementById("vc-veh").value), fecha=document.getElementById("vc-fecha").value;
+  var imp=parseFloat(document.getElementById("vc-imp").value)||0, btn=document.getElementById("vc-btn-g");
+  if(!v){ out.innerHTML="<span style='color:var(--text3);'>Elige el vehículo: el vale toma su fondo.</span>"; btn.textContent="💾 Emitir e imprimir vale"; return; }
+  var st=vcSituacion(v.fondo,fecha);
+  var h="<div style='background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:10px 14px;'>"
+    +"Fondo del vehículo: <b>"+hiEsc(v.fondo)+"</b>"+(st.Q?" · <b>"+hiEsc(st.Q.label)+"</b>":"");
+  if(st.sol) h+="<br>Solicitud "+hiEsc(st.sol.folio)+(st.sol.comb.reqFolio?" · "+hiEsc(st.sol.comb.reqFolio):"")+" · gasolinera "+hiEsc(st.sol.comb.proveedor||"")
+    +"<br>Estimado: "+fmt(st.estimado)+" · en vales: "+fmt(st.usado)+" · saldo: <b>"+fmt(st.saldo)+"</b>";
+  h+="</div>";
+  if(!st.suf){
+    h+="<div style='background:#fff1f2;border:1px solid #fca5a5;border-left:4px solid #dc2626;border-radius:8px;padding:10px 14px;margin-top:8px;'>⛔ "+hiEsc(st.motivo)+". El vale no se puede emitir sin suficiencia, salvo que un <b>Administrador</b> lo libere con su PIN y un motivo (queda en la Bitácora de Autorizaciones).</div>";
+    btn.textContent="🔓 Liberar con Administrador y emitir";
+  } else {
+    if(imp>st.saldo) h+="<div style='color:#c2410c;margin-top:6px;'>⚠️ El vale rebasa el saldo de la quincena por "+fmt(imp-st.saldo)+": se necesitará ampliación de suficiencia (F6).</div>";
+    btn.textContent="💾 Emitir e imprimir vale";
+  }
+  out.innerHTML=h;
+}
+function vcGuardar(){
+  if(!vcPuede()){toast("Solo el responsable de cargas (Parque vehicular) emite vales","err");return;}
+  var v=vehBuscar(document.getElementById("vc-veh").value);
+  var val=function(k){return String(document.getElementById("vc-"+k).value||"").trim();};
+  var fecha=val("fecha"), imp=Math.round((parseFloat(val("imp"))||0)*100)/100, lts=parseFloat(val("lts"))||0;
+  if(!v){toast("Elige el vehículo","err");return;}
+  if(!v.fondo){toast("El Eco "+v.eco+" no tiene fondo en el catálogo de vehículos","err");return;}
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)){toast("Captura la fecha","err");return;}
+  if(fecha>ccHoyLocal()){toast("La fecha del vale no puede ser futura","err");return;}
+  if(fecha.slice(0,4)!==String(EJERCICIO)){toast("La fecha debe ser del ejercicio "+EJERCICIO,"err");return;}
+  if(!val("sol")||!val("area")){toast("Captura quién solicita y su área","err");return;}
+  if(!val("op")){toast("Captura el operador del vehículo","err");return;}
+  if(!val("comb")){toast("Elige el combustible","err");return;}
+  if(!(imp>0)){toast("Captura el importe autorizado","err");return;}
+  var st=vcSituacion(v.fondo,fecha);
+  var crear=function(liberacion){
+    var hoy=new Date();
+    var rec={
+      id:"VC"+Date.now(), folio:genFolioMes("VC-"+(opClaveFondo(v.fondo)||"GEN"),fecha,getVales(),3),
+      fecha:fecha, hora:String(hoy.getHours()).padStart(2,"0")+":"+String(hoy.getMinutes()).padStart(2,"0"),
+      eco:parseInt(v.eco,10), vehDesc:v.desc||"", placa:v.placa||"", vehArea:v.area||"",
+      fondo:v.fondo, comb:val("comb"), solicitante:val("sol").toUpperCase(), area:val("area").toUpperCase(),
+      operador:val("op").toUpperCase(), motivo:val("motivo").toUpperCase(), importe:imp, litros:lts||null,
+      quincena:st.Q.clave, quincenaLabel:st.Q.label,
+      solId:st.sol?st.sol.id:"", solFolio:st.sol?st.sol.folio:"", reqId:st.req?st.req.id:"", reqFolio:st.req?st.req.folio:"",
+      contratoFolio:st.sol?st.sol.comb.contratoFolio:"", gasolinera:st.sol?st.sol.comb.proveedor:"",
+      rebasaSaldo:st.suf&&imp>st.saldo,
+      estado:"EMITIDO", emitidoPor:SE.nombre, emitidoPorCargo:(typeof sufCargoDe==="function"&&sufCargoDe(SE.nombre))||"RESPONSABLE DE CARGAS DE COMBUSTIBLE",
+      sinSuficiencia:liberacion||null, fechaRegistro:hoy.toISOString()
+    };
+    var lista=getVales(); lista.unshift(rec);
+    if(!setVales(lista)){toast("Error al guardar el vale","err");return;}
+    if(liberacion) try{ registrarAutorizacion("VALE COMBUSTIBLE SIN SUFICIENCIA",rec.folio,liberacion.admin,liberacion.motivo+" · "+(st.motivo||"")); }catch(e){}
+    cm("m-vale");
+    document.getElementById("vc-f-q").innerHTML=""; // se rehace con la quincena nueva
+    rVales();
+    toast("Vale "+rec.folio+" emitido · Eco "+rec.eco+" · "+fmt(rec.importe),"ok");
+    vcImprimir(rec.id);
+  };
+  if(st.suf){
+    if(imp>st.saldo&&!confirm("El vale rebasa el saldo de la "+st.Q.label+" de "+v.fondo+" por "+fmt(imp-st.saldo)+".\nSe necesitará ampliación de suficiencia (F6).\n\n¿Emitir de todos modos?")) return;
+    crear(null); return;
+  }
+  // Sin suficiencia: solo con liberación de un Administrador (PIN + motivo)
+  solicitarAutorizacionAdmin("Vale de carga sin suficiencia otorgada. "+st.motivo+". Para emitirlo, un Administrador debe liberarlo.",function(admin){
+    var mot=prompt("Motivo de la liberación del vale sin suficiencia (Eco "+v.eco+", "+fmt(imp)+"):");
+    if(mot===null) return;
+    mot=mot.trim(); if(!mot){toast("Escribe el motivo de la liberación","err");return;}
+    crear({admin:admin,motivo:mot,fecha:new Date().toISOString()});
+  });
+}
+function vcCancelar(id){
+  if(!vcPuede()) return;
+  var lista=getVales(), v=lista.filter(function(x){return x.id===id;})[0]; if(!v||v.estado!=="EMITIDO") return;
+  var mot=prompt("Cancelar el vale "+v.folio+" (Eco "+v.eco+", "+fmt(v.importe)+").\nEscribe el motivo:");
+  if(mot===null) return; mot=mot.trim(); if(!mot){toast("Escribe el motivo de la cancelación","err");return;}
+  v.estado="CANCELADO"; v.motivoCancelacion=mot; v.canceladoPor=SE.nombre; v.canceladoEn=new Date().toISOString();
+  try{ vccMarcarQuincena(lista,v.solId); }catch(e){} // V368
+  setVales(lista);
+  try{ registrarAutorizacion("VALE COMBUSTIBLE",v.folio,SE.nombre,"Cancelado: "+mot); }catch(e){}
+  rVales(); toast("Vale "+v.folio+" cancelado","ok");
+}
+// ── V368 · CV.3 COMPLETAR EL VALE (sección 5G, punto 12) ──
+// Al regresar de la gasolinera se capturan los litros y el importe reales,
+// el kilometraje, el folio y la foto del ticket. Si lo real rebasa lo
+// autorizado (litros o importe) el vale queda marcado; si la suma de los
+// vales rebasa el estimado de la quincena, avisa (ampliación de suficiencia,
+// F6). Un vale completado se puede corregir con motivo (Bitácora).
+var VCC_TOL=0.009;
+// Marca «rebasa el estimado de la quincena» en todos los vales de la solicitud
+// cuando la suma (real si está completado) pasa del estimado; se recalcula al
+// completar o corregir, para que una corrección a la baja quite la marca.
+function vccMarcarQuincena(lista,solId){
+  if(!solId) return;
+  var s=getSols().filter(function(x){return x.id===solId;})[0]; if(!s) return;
+  var st=vcSituacion(s.fuente,s.comb.ini,"__ninguno__");
+  var tot=lista.filter(function(x){return x.solId===solId&&x.estado!=="CANCELADO";}).reduce(function(t,x){return t+vcImporteCuenta(x);},0);
+  var rebasa=!!st.sol&&tot>st.estimado+VCC_TOL;
+  lista.forEach(function(x){ if(x.solId===solId&&x.estado!=="CANCELADO") x.rebasaQuincena=rebasa; });
+}
+function vccRebasa(v,lts,imp){
+  var porImp=imp>(Number(v.importe)||0)+VCC_TOL, porLts=!!v.litros&&lts>(Number(v.litros)||0)+0.0005;
+  return {si:porImp||porLts, imp:porImp, lts:porLts};
+}
+function vccAbrir(id){
+  if(!vcPuede()){toast("Solo el responsable de cargas (Parque vehicular) completa vales","err");return;}
+  var v=getVales().filter(function(x){return x.id===id;})[0]; if(!v) return;
+  if(v.estado==="CANCELADO"){toast("El vale está cancelado","err");return;}
+  var corr=v.estado==="COMPLETADO";
+  document.getElementById("vcc-id").value=v.id;
+  document.getElementById("vcc-tit").firstChild.textContent=(corr?"✏️ Corregir vale ":"✅ Completar vale ")+v.folio;
+  document.getElementById("vcc-info").innerHTML="<b>Eco "+hiEsc(v.eco)+"</b> — "+hiEsc(v.vehDesc)+" · "+hiEsc(v.placa||"S/P")+" · "+hiEsc(v.comb)
+    +"<br>Solicita: "+hiEsc(v.solicitante)+" ("+hiEsc(v.area)+") · Operador: "+hiEsc(v.operador)
+    +"<br>Autorizado: <b>"+fmt(v.importe)+"</b>"+(v.litros?" · <b>"+Number(v.litros).toLocaleString("es-MX")+" L</b>":"")+" · "+hiEsc(v.fondo)+" · "+hiEsc(v.quincenaLabel);
+  document.getElementById("vcc-lts").value=corr?v.litrosReal:"";
+  document.getElementById("vcc-imp").value=corr?v.importeReal:"";
+  document.getElementById("vcc-km").value=corr&&v.km!=null?v.km:"";
+  document.getElementById("vcc-ticket").value=corr?(v.folioTicket||""):"";
+  document.getElementById("vcc-foto").value="";
+  document.getElementById("vcc-foto-act").innerHTML=v.ticketRuta?"Ya tiene foto del ticket: <a href='#' onclick=\"stAbrir('"+hiEsc(v.ticketRuta)+"');return false;\">verla</a>. Si eliges otra, la reemplaza.":"";
+  document.getElementById("vcc-mot-div").style.display=corr?"":"none";
+  document.getElementById("vcc-mot").value="";
+  document.getElementById("vcc-btn-g").textContent=corr?"💾 Guardar corrección":"✅ Completar vale";
+  vccCalcular(); om("m-vale-comp");
+}
+function vccCalcular(){
+  var out=document.getElementById("vcc-calc"); if(!out) return;
+  var v=getVales().filter(function(x){return x.id===document.getElementById("vcc-id").value;})[0]; if(!v){out.innerHTML="";return;}
+  var lts=parseFloat(document.getElementById("vcc-lts").value)||0, imp=parseFloat(document.getElementById("vcc-imp").value)||0;
+  if(!(lts>0)||!(imp>0)){ out.innerHTML="<span style='color:var(--text3);'>Captura los litros y el importe del ticket.</span>"; return; }
+  var rb=vccRebasa(v,lts,imp), st=vcSituacion(v.fondo,v.fecha,v.id);
+  var h="<div style='background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:10px 14px;'>Precio por litro: <b>"+fmt(imp/lts)+"</b>"
+    +"<br>Quincena "+hiEsc(v.quincenaLabel)+": estimado "+fmt(st.estimado)+" · otros vales "+fmt(st.usado)+" · con este vale queda <b>"+fmt(st.estimado-st.usado-imp)+"</b></div>";
+  if(rb.si) h+="<div style='color:#dc2626;margin-top:6px;'>⚠️ Rebasa lo autorizado"+(rb.imp?" en importe por "+fmt(imp-Number(v.importe)):"")+(rb.lts?(rb.imp?" y":"")+" en litros por "+(lts-Number(v.litros)).toLocaleString("es-MX")+" L":"")+". El vale quedará marcado.</div>";
+  if(st.sol&&st.estimado-st.usado-imp<-VCC_TOL) h+="<div style='color:#c2410c;margin-top:4px;'>⚠️ Los vales de la quincena rebasan el estimado: se necesita ampliación de suficiencia (F6).</div>";
+  out.innerHTML=h;
+}
+async function vccGuardar(){
+  if(!vcPuede()){toast("Solo el responsable de cargas (Parque vehicular) completa vales","err");return;}
+  var lista=getVales(), v=lista.filter(function(x){return x.id===document.getElementById("vcc-id").value;})[0]; if(!v) return;
+  var corr=v.estado==="COMPLETADO";
+  var lts=Math.round((parseFloat(document.getElementById("vcc-lts").value)||0)*1000)/1000;
+  var imp=Math.round((parseFloat(document.getElementById("vcc-imp").value)||0)*100)/100;
+  var kmTxt=document.getElementById("vcc-km").value, km=kmTxt===""?null:parseInt(kmTxt,10);
+  var tk=String(document.getElementById("vcc-ticket").value||"").trim().toUpperCase();
+  var file=(document.getElementById("vcc-foto").files||[])[0];
+  var mot=String(document.getElementById("vcc-mot").value||"").trim();
+  if(!(lts>0)){toast("Captura los litros cargados","err");return;}
+  if(!(imp>0)){toast("Captura el importe cargado","err");return;}
+  if(km!=null&&!(km>=0)){toast("Revisa el kilometraje","err");return;}
+  if(!tk){toast("Captura el folio del ticket","err");return;}
+  if(!file&&!v.ticketRuta){toast("Sube la foto del ticket","err");return;}
+  if(corr&&!mot){toast("Escribe el motivo de la corrección","err");return;}
+  var dupTk=lista.filter(function(x){return x.id!==v.id&&x.estado==="COMPLETADO"&&x.folioTicket===tk&&x.gasolinera===v.gasolinera;})[0];
+  if(dupTk){toast("El ticket "+tk+" ya está en el vale "+dupTk.folio,"err");return;}
+  var btn=document.getElementById("vcc-btn-g"); btn.disabled=true;
+  try{
+    var ruta=v.ticketRuta||"";
+    if(file){
+      initSupa();
+      try{ ruta=await stSubir(file,stRuta("comb-ticket",v.folio,file.name),/^image\//.test(file.type)); }
+      catch(e){ toast("No se pudo subir la foto del ticket: "+e.message+". El vale no se completó.","err"); return; }
+    }
+    var antes=corr?{litrosReal:v.litrosReal,importeReal:v.importeReal,km:v.km,folioTicket:v.folioTicket}:null;
+    var rb=vccRebasa(v,lts,imp), st=vcSituacion(v.fondo,v.fecha,v.id);
+    Object.assign(v,{litrosReal:lts,importeReal:imp,precioLitro:Math.round(imp/lts*100)/100,km:km,folioTicket:tk,
+      ticketRuta:ruta,ticketNombre:file?file.name:(v.ticketNombre||""),
+      rebasaAutorizado:rb.si, 
+      estado:"COMPLETADO"});
+    if(corr){
+      (v.correcciones=v.correcciones||[]).push({fecha:new Date().toISOString(),usuario:SE.nombre,antes:antes,motivo:mot});
+      var NOM={litrosReal:"Litros",importeReal:"Importe",km:"Km",folioTicket:"Ticket"};
+      var cam=Object.keys(NOM).filter(function(k){return String(antes[k]==null?"":antes[k])!==String(v[k]==null?"":v[k]);}).map(function(k){return NOM[k]+": "+(antes[k]==null?"—":antes[k])+" → "+(v[k]==null?"—":v[k]);});
+      try{ registrarAutorizacion("VALE COMBUSTIBLE",v.folio,SE.nombre,"Corrección: "+(cam.join(" · ")||"foto del ticket")+" · "+mot); }catch(e){}
+    } else {
+      v.completadoPor=SE.nombre; v.completadoEn=new Date().toISOString();
+    }
+    vccMarcarQuincena(lista,v.solId); // la marca de la quincena se recalcula para todos sus vales
+    setVales(lista);
+    cm("m-vale-comp"); rVales();
+    toast((corr?"Vale "+v.folio+" corregido":"Vale "+v.folio+" completado")+" · "+fmt(imp)+" · "+lts.toLocaleString("es-MX")+" L","ok");
+    if(rb.si) toast("El vale "+v.folio+" rebasa lo autorizado","err");
+    if(v.rebasaQuincena) toast("Los vales de la "+v.quincenaLabel+" de "+v.fondo+" rebasan el estimado: se necesita ampliación de suficiencia (F6)","err");
+  } finally { btn.disabled=false; }
+}
+function vcBuildPrint(v){
+  var e=hiEsc, f=function(n){return fmt(Number(n)||0);};
+  var fila=function(l,val,der){ return "<div class='fila'><span class='l'>"+l+"</span><span class='v'>"+(val||"&nbsp;")+"</span>"+(der||"")+"</div>"; };
+  var caja=function(l,val){ return "<span class='der'><span class='lder'>"+l+"</span><span class='of-box'>"+(val||"&nbsp;")+"</span></span>"; };
+  var blanco="<span style='display:inline-block;min-width:150px;border-bottom:1px solid #111;'>&nbsp;</span>";
+  var comp=v.estado==="COMPLETADO", real=function(x){ return comp&&x!=null&&x!==""?"<b>"+x+"</b>":blanco; }; // V368 (CV.3)
+  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Vale de carga "+e(v.folio)+"</title>"
+    +"<style>"+printCSS(ofCSS())+".vc-real td{padding:9px 8px;font-size:11px;}</style></head><body>"
+    +ofHdr("VALE DE CARGA DE COMBUSTIBLE")
+    +"<div class='of-ds'>"
+    +fila("FECHA:",e(ofFechaLarga(v.fecha))+" · "+e(v.hora||"")+" hrs",caja("FOLIO",e(v.folio)))
+    +fila("SOLICITA:",e(v.solicitante),caja("FONDO",e(v.fondo)))
+    +fila("ÁREA:",e(v.area),caja("QUINCENA",e(v.quincenaLabel)))
+    +fila("VEHÍCULO:","ECO "+e(v.eco)+" — "+e(v.vehDesc),caja("PLACAS",e(v.placa||"S/P")))
+    +fila("OPERADOR:",e(v.operador),caja("COMBUSTIBLE",e(v.comb)))
+    +fila("GASOLINERA:",e(v.gasolinera),caja("CONTRATO",e(v.contratoFolio)))
+    +(v.motivo?fila("DESTINO:",e(v.motivo)):"")
+    +"</div>"
+    +"<table class='of-tabla'><thead><tr><th style='text-align:left;'>Concepto</th><th style='text-align:right;'>Litros</th><th style='text-align:right;'>Importe (con IVA)</th></tr></thead><tbody>"
+    +"<tr><td><b>Autorizado</b></td><td style='text-align:right;'>"+(v.litros?Number(v.litros).toLocaleString("es-MX"):"—")+"</td><td style='text-align:right;font-weight:700;'>"+f(v.importe)+"</td></tr>"
+    +"</tbody></table>"
+    +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin:14px 0 6px;'>"+(comp?"Carga realizada (completado por "+e(v.completadoPor||"")+"):":"Se llena en la gasolinera:")+"</div>"
+    +"<table class='of-tabla vc-real'><tbody>"
+    +"<tr><td style='width:40%;'><b>Litros cargados</b></td><td>"+real(comp?Number(v.litrosReal).toLocaleString("es-MX")+" L":"")+"</td></tr>"
+    +"<tr><td><b>Importe cargado</b></td><td>"+(comp?real(f(v.importeReal)):"$ "+blanco)+(comp&&v.rebasaAutorizado?" <b style='color:#b91c1c;'>· REBASA LO AUTORIZADO</b>":"")+"</td></tr>"
+    +"<tr><td><b>Kilometraje / horómetro</b></td><td>"+real(v.km!=null?Number(v.km).toLocaleString("es-MX"):"")+"</td></tr>"
+    +"<tr><td><b>Folio del ticket</b></td><td>"+real(e(v.folioTicket||""))+"</td></tr>"
+    +"</tbody></table>"
+    +"<div style='font-size:9.5px;color:#4b5563;margin-top:8px;'>La carga no debe rebasar el importe autorizado. Al regresar se entrega el ticket para completar el vale en el sistema. Solicitud "+e(v.solFolio||"—")+(v.reqFolio?" · Requisición "+e(v.reqFolio):"")+"."
+    +(v.sinSuficiencia?" <b>Liberado sin suficiencia por "+e(v.sinSuficiencia.admin)+":</b> "+e(v.sinSuficiencia.motivo)+".":"")+"</div>"
+    +"<div style='margin-top:26px;'><div class='of-flbl'>Responsable de cargas</div>"+ofFirma(e(v.emitidoPor),e(v.emitidoPorCargo))+"</div>"
+    +ofFolioPie(e(v.folio))
+    +"</body></html>";
+}
+function vcImprimir(id){
+  var v=getVales().filter(function(x){return x.id===id;})[0]; if(!v) return;
+  rqAbrirVentana(vcBuildPrint(v));
+}
 
 // ============================================================
 // MÓDULO COMBUSTIBLE — Flujo: XML → OP → Bitácora
