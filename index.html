@@ -159,13 +159,24 @@
            autorizado (importe o litros) el vale queda marcado; si los vales rebasan el estimado de la quincena avisa (ampliación
            F6). El saldo de la quincena usa lo real de los vales completados. Corregir un vale completado pide motivo y queda en
            la Bitácora de Autorizaciones. La impresión del vale completado muestra lo cargado
+    V369 · CB.3 (5G puntos 3 y 4): la OC de la solicitud de combustible de la quincena es un pedido abierto. Acepta varias
+           facturas y cada una descuenta del saldo de la suficiencia (se ve en Suficiencia y al subir la factura). Si una factura
+           rebasa el saldo no se liga: se pide ampliación de suficiencia con motivo (F6); Tesorería la otorga o no en Suficiencia
+           (Pendientes, contador del menú y Expediente). Al otorgarla crecen suficiencia, requisición y OC. «Cerrar quincena»
+           (ya terminada): suficiencia, requisición y OC quedan en lo facturado, se libera el resto y no se ligan más facturas;
+           si lo pagado ya lo cubre, la OC queda liquidada. Ampliaciones y cierres en la Bitácora de Autorizaciones. El oficio de
+           suficiencia conserva su importe original. El contrato abierto cuenta lo ya cerrado o ampliado y suma al ejercido
+           las facturas ligadas a sus quincenas (sin repetir UUID)
+    V370 · Oficio de ampliación de suficiencia: al otorgar una ampliación se genera e imprime con el membrete, fundamento y
+           firma del oficio de suficiencia; va al solicitante del gasto (pide su cargo), cita el oficio original y las
+           ampliaciones anteriores, y da la nueva suficiencia total. Se reimprime en Suficiencia (🖨️ Ampliación N)
 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js" async></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sistema de Egresos V368 - H. Ayuntamiento de Tlacotalpan</title>
+<title>Sistema de Egresos V370 - H. Ayuntamiento de Tlacotalpan</title>
 <style>
 /* ─── TOKENS ──────────────────────────────────────────────── */
 :root{
@@ -1590,6 +1601,7 @@ tr:last-child td{border-bottom:none;}
         <div id="chip-xml" style="margin-top:8px;"></div>
         <div id="xml-datos" style="margin-top:8px;display:none;font-size:11px;padding:8px;background:var(--bg3);border-radius:6px;"></div>
         <div id="fac-multi-oc" style="margin-top:8px;display:none;font-size:11px;padding:8px;background:#fdf6ee;border:1px solid #e8d9b8;border-radius:6px;"></div>
+        <div id="fac-pab" style="margin-top:8px;display:none;font-size:11px;padding:8px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;"></div>
       </div>
       <div class="fi full"><label>UUID (extraído del XML)</label>
         <input type="text" id="fac-uuid" readonly style="background:var(--bg3);color:var(--text3);font-family:monospace;font-size:11px;" placeholder="Se extrae automáticamente del XML..."></div>
@@ -5528,6 +5540,7 @@ function expArmar(s){
       } else if(r.sufEstado){
         E({t:"Suficiencia presupuestal",pend:true,alerta:r.sufEstado==="SIN SUFICIENCIA",m:r.sufEstado==="SIN SUFICIENCIA"?"Regresada al auxiliar: "+hiEsc(r.sufMotivo||""):"En revisión de Tesorería"});
         if(r.sufEstado==="PENDIENTE"&&p("suf")) pend.push(expP(1,"💰 Dar suficiencia",function(){showSec("sec-suficiencia",null);}));
+        if(r.ampPend&&p("suf")) pend.push(expP(1,"💰 Resolver ampliación de "+sMonto(r.ampPend.monto),function(){showSec("sec-suficiencia",null);})); // V369 (CB.3)
         if(r.sufEstado==="SIN SUFICIENCIA"&&(p("cmp")||p("lreq"))) pend.push(expP(1,"✏️ Corregir y reenviar",function(){showSec("sec-suficiencia",null);setTimeout(function(){sufCorr(r.id);},150);}));
       }
       var oxs=dx.ords.filter(function(o){return o.reqId===r.id;});
@@ -7300,7 +7313,7 @@ function uBadges(){
   // V314: Tesorería ve las pendientes; el auxiliar, las que le regresaron
   var es=document.getElementById("bdg-suf");
   if(es&&SE){ var ccS=sufSolsCajaChica(); // V353 (CF.9): sin caja chica
-    es.textContent=getReqs().filter(function(r){return r.sufEstado===(SE.p&&SE.p.suf?"PENDIENTE":"SIN SUFICIENCIA")&&sufAplica(r,ccS);}).length; }
+    es.textContent=getReqs().filter(function(r){return (r.sufEstado===(SE.p&&SE.p.suf?"PENDIENTE":"SIN SUFICIENCIA")||(SE.p&&SE.p.suf&&r.ampPend))&&sufAplica(r,ccS);}).length; } // V369: + ampliaciones
   try{ if(menuNuevoActivo()) mpMenuContar(); }catch(e){} // V336b: contador de las etapas en el menú
 }
 
@@ -9040,7 +9053,8 @@ function rSuficiencia(){
   var ccS=sufSolsCajaChica(); // V353 (CF.9)
   var lista=getReqs().filter(function(r){
     if(!sufAplica(r,ccS)) return false;
-    if(es&&r.sufEstado!==es) return false;
+    // V369 (CB.3): una ampliación pendiente aparece también en «Pendientes»
+    if(es&&r.sufEstado!==es&&!(es==="PENDIENTE"&&r.ampPend)) return false;
     if(q&&((r.folio||"")+" "+(r.area||"")+" "+(r.solicitante||"")+" "+(r.solFolio||"")).toUpperCase().indexOf(q)<0) return false;
     return true;
   });
@@ -9060,6 +9074,23 @@ function rSuficiencia(){
     }
     if(r.sufEstado==="OTORGADA"&&r.sufPartida){
       acc+="<button class='btn bo btm' onclick=\"sufImprimirOficio('"+r.id+"')\">🖨️ Oficio</button> ";
+    }
+    // V369 (CB.3): pedido abierto de combustible — ampliación y cierre de la quincena
+    // V370: oficio de cada ampliación otorgada
+    (r.ampliaciones||[]).forEach(function(a){
+      if(a.estado==="OTORGADA"&&a.oficio) acc+="<button class='btn bo btm' title='Oficio de ampliación por "+fmt(a.monto)+"' onclick=\"pabImprimirOficioAmp('"+r.id+"','"+a.id+"')\">🖨️ Ampliación "+a.oficio.num+"</button> ";
+    });
+    if(r.comb&&r.sufEstado==="OTORGADA"){
+      det+=pabResumenHTML(r);
+      if(r.ampPend){
+        det+="<div style='font-size:10px;color:#9a3412;white-space:normal;max-width:260px;'>Pide "+hiEsc(r.ampPend.por||"")+": "+hiEsc(r.ampPend.motivo||"")
+          +(r.ampPend.factura?" · factura "+hiEsc(r.ampPend.factura.numero||String(r.ampPend.factura.uuid||"").slice(0,8))+" por "+fmt(r.ampPend.factura.monto):"")+"</div>";
+        if(SE.p.suf) acc+="<button class='btn bp btm' onclick=\"pabOtorgarAmpliacion('"+r.id+"')\">✅ Otorgar ampliación</button> "
+          +"<button class='btn bd btm' onclick=\"pabNegarAmpliacion('"+r.id+"')\">✖ No otorgar</button> ";
+      } else if(!r.combCierre&&(SE.p.suf||SE.p.adq)&&pabOCsDeReq(r).length){
+        var _no=pabPorQueNoCerrar(r);
+        acc+="<button class='btn bo btm' "+(_no?"disabled title='"+hiEsc(_no)+"'":"")+" onclick=\"pabCerrar('"+r.id+"')\">🔒 Cerrar quincena</button> ";
+      }
     }
     if(r.sufEstado==="OTORGADA"&&SE.p.adq&&!r.ordenGenerada&&(r.estado==="REQUISITADO"||r.estado==="EN ADQUISICION")){
       acc+="<button class='btn bp btm' onclick=\"irAAdqDesdeReqId('"+r.id+"')\">🛒 Crear OC</button>";
@@ -9255,8 +9286,37 @@ function sufOficioHTML(r){
   var o=r.sufOficio||{}, ej=o.ejercicio||(r.fecha||"").slice(0,4)||EJERCICIO;
   var e=hiEsc;
   var objeto=String(r.descripcion||"").trim().toUpperCase().replace(/\.$/,"");
-  var partida=e(r.sufPartida+" "+(r.sufPartidaNombre||"").charAt(0)+(r.sufPartidaNombre||"").slice(1).toLowerCase());
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Oficio de Suficiencia "+e(r.folio)+"</title><style>"
+  var partida=sufPartidaTxt(r);
+  return sufOficioMarco("Oficio de Suficiencia "+r.folio,
+    "<p class='der' style='margin-bottom:9pt;'>Tlacotalpan, Veracruz, a "+sufFechaTxt(o.fecha)+".</p>"
+    +"<p class='der b'>ASUNTO: Suficiencia presupuestal para la requisición "+e(r.folio)+"</p>"
+    +"<div class='cuerpo'>"
+    +"<p class='b'>"+e(o.destinatario||"")+"</p><p class='b'>"+e(o.cargo||"")+"</p><p class='b' style='margin-bottom:12pt;'>P R E S E N T E.</p>"
+    +"<p class='j'>En atención a su requisición de fecha "+sufFechaTxt(r.fecha)+", mediante la cual solicita "+(objeto?(r.esServicio||String(r.tipoBien||"").toUpperCase()==="SERVICIO"?"la contratación de ":"la adquisición de ")+e(objeto):"lo descrito en la misma")
+      +", "+SUF_FUNDAMENTO+", le informo que existe suficiencia presupuestal en los términos siguientes:</p>"
+    +"<table><tr><th style='width:42%;'>Concepto</th><th>Dato</th></tr>"
+      +"<tr><td>Partida presupuestal</td><td class='b'>"+partida+(r.sufPartidaProvisional?"<div class='prov'>Partida provisional — confirmar clave</div>":"")+"</td></tr>"
+      +"<tr><td>Fuente de financiamiento</td><td class='b'>"+e(sufFuenteTxt(r.fondo,ej))+"</td></tr>"
+      +"<tr><td>Importe estimado (IVA incluido)</td><td class='b'>"+mtoFmt(r.sufInicial!=null?r.sufInicial:r.sufImporte!=null?r.sufImporte:r.total)+"</td></tr></table>"
+    +"<p class='j'>El importe señalado queda reservado en la partida para esta requisición y se registrará como comprometido al formalizarse el pedido o contrato correspondiente. La presente suficiencia es válida únicamente para el ejercicio fiscal "+ej+" y para el objeto señalado; no autoriza por sí misma el pago, ni la adquisición o contratación.</p>"
+    +"<p class='j'>Para el trámite de pago deberá integrarse al expediente: requisición, pedido o contrato firmado, CFDI validado ante el SAT, acta o vale de entrega-recepción con evidencia fotográfica, y opinión del cumplimiento de obligaciones fiscales vigente del proveedor a la fecha del pago.</p>"
+    +sufOficioCierre()
+    +"</div>");
+}
+// V370: fundamento, partida, despedida y firma comunes al oficio de suficiencia y al de ampliación
+var SUF_FUNDAMENTO="con fundamento en los artículos 72, fracción XX, de la Ley Orgánica del Municipio Libre del Estado de Veracruz de Ignacio de la Llave; 325 del Código Hacendario Municipal para el Estado de Veracruz de Ignacio de la Llave; 38, fracción I, de la Ley General de Contabilidad Gubernamental";
+function sufPartidaTxt(r){ return hiEsc(r.sufPartida+" "+(r.sufPartidaNombre||"").charAt(0)+(r.sufPartidaNombre||"").slice(1).toLowerCase()); }
+function sufOficioCierre(){
+  var e=hiEsc;
+  return "<p class='j'>Sin otro particular, aprovecho la oportunidad para enviarle un cordial saludo.</p>"
+    +"<p class='c b' style='margin-top:12pt;'>A T E N T A M E N T E</p>"
+    +"<p class='c' style='margin-top:28pt;'>_______________________________________</p>"
+    +"<p class='c b'>"+e(SUF_FIRMA.nombre)+"</p><p class='c b'>"+e(SUF_FIRMA.cargo)+"</p><p class='c b'>H. Ayuntamiento Constitucional de Tlacotalpan, Veracruz</p>";
+}
+/** Hoja carta con el membrete de Tesorería; «contenido» va dentro de .txt */
+function sufOficioMarco(titulo,contenido){
+  var e=hiEsc;
+  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>"+e(titulo)+"</title><style>"
     +"@page{size:letter;margin:0;}"
     +"*{box-sizing:border-box;margin:0;padding:0;}"
     +"body{font-family:Arial,Helvetica,sans-serif;font-size:11pt;color:#000;}"
@@ -9274,23 +9334,7 @@ function sufOficioHTML(r){
     +"</style></head><body><div class='pag'>"
     +"<img class='sup' src='"+OF_SUF_SUP+"'>"
     +"<div class='txt'>"
-    +"<p class='der' style='margin-bottom:9pt;'>Tlacotalpan, Veracruz, a "+sufFechaTxt(o.fecha)+".</p>"
-    +"<p class='der b'>ASUNTO: Suficiencia presupuestal para la requisición "+e(r.folio)+"</p>"
-    +"<div class='cuerpo'>"
-    +"<p class='b'>"+e(o.destinatario||"")+"</p><p class='b'>"+e(o.cargo||"")+"</p><p class='b' style='margin-bottom:12pt;'>P R E S E N T E.</p>"
-    +"<p class='j'>En atención a su requisición de fecha "+sufFechaTxt(r.fecha)+", mediante la cual solicita "+(objeto?(r.esServicio||String(r.tipoBien||"").toUpperCase()==="SERVICIO"?"la contratación de ":"la adquisición de ")+e(objeto):"lo descrito en la misma")
-      +", con fundamento en los artículos 72, fracción XX, de la Ley Orgánica del Municipio Libre del Estado de Veracruz de Ignacio de la Llave; 325 del Código Hacendario Municipal para el Estado de Veracruz de Ignacio de la Llave; 38, fracción I, de la Ley General de Contabilidad Gubernamental, le informo que existe suficiencia presupuestal en los términos siguientes:</p>"
-    +"<table><tr><th style='width:42%;'>Concepto</th><th>Dato</th></tr>"
-      +"<tr><td>Partida presupuestal</td><td class='b'>"+partida+(r.sufPartidaProvisional?"<div class='prov'>Partida provisional — confirmar clave</div>":"")+"</td></tr>"
-      +"<tr><td>Fuente de financiamiento</td><td class='b'>"+e(sufFuenteTxt(r.fondo,ej))+"</td></tr>"
-      +"<tr><td>Importe estimado (IVA incluido)</td><td class='b'>"+mtoFmt(r.sufImporte!=null?r.sufImporte:r.total)+"</td></tr></table>"
-    +"<p class='j'>El importe señalado queda reservado en la partida para esta requisición y se registrará como comprometido al formalizarse el pedido o contrato correspondiente. La presente suficiencia es válida únicamente para el ejercicio fiscal "+ej+" y para el objeto señalado; no autoriza por sí misma el pago, ni la adquisición o contratación.</p>"
-    +"<p class='j'>Para el trámite de pago deberá integrarse al expediente: requisición, pedido o contrato firmado, CFDI validado ante el SAT, acta o vale de entrega-recepción con evidencia fotográfica, y opinión del cumplimiento de obligaciones fiscales vigente del proveedor a la fecha del pago.</p>"
-    +"<p class='j'>Sin otro particular, aprovecho la oportunidad para enviarle un cordial saludo.</p>"
-    +"<p class='c b' style='margin-top:12pt;'>A T E N T A M E N T E</p>"
-    +"<p class='c' style='margin-top:28pt;'>_______________________________________</p>"
-    +"<p class='c b'>"+e(SUF_FIRMA.nombre)+"</p><p class='c b'>"+e(SUF_FIRMA.cargo)+"</p><p class='c b'>H. Ayuntamiento Constitucional de Tlacotalpan, Veracruz</p>"
-    +"</div></div>"
+    +contenido+"</div>"
     +"<img class='inf' src='"+OF_SUF_INF+"'>"
     +"</div><script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script></body></html>";
 }
@@ -14362,6 +14406,10 @@ function facRenderMultiOC(){
   var div=document.getElementById('fac-multi-oc'); if(!div) return;
   var ords=getOrds(), act=null;
   for(var i=0;i<ords.length;i++){ if(ords[i].id===_compUnifOrdId){act=ords[i];break;} }
+  // V369 (CB.3): saldo del pedido abierto de combustible
+  var dp=document.getElementById('fac-pab'), rp=pabReqDeOC(act);
+  if(dp){ dp.style.display=rp?'block':'none'; dp.innerHTML=rp?pabResumenHTML(rp).replace("max-width:260px","max-width:none").replace("font-size:10px","font-size:11px")
+    +"<div style='font-size:10.5px;color:var(--text3);margin-top:3px;'>Cada factura descuenta del saldo. Si una factura lo rebasa, se pide ampliación de suficiencia antes de ligarla (F6).</div>":''; }
   if(!act||!act.proveedor){ div.style.display='none'; div.innerHTML=''; return; }
   var otras=ords.filter(function(o2){
     return o2.id!==act.id && o2.proveedor===act.proveedor && !(o2.facturas&&o2.facturas.length) && !o2.factura;
@@ -14535,6 +14583,7 @@ function compGuardarFac(){
     toast('Esa factura ('+String(nuevaFac.uuid).slice(0,8)+'…) ya está registrada en '+o.folio,'err'); return;
   }
   if(!nuevaFac.monto || !(parseFloat(nuevaFac.monto)>0)){ toast('Captura el importe de la factura','err'); return; }
+  if(!pabValidarFactura(o,nuevaFac.monto,nuevaFac)) return; // V369 (CB.3): pedido abierto de combustible
   o.facturas.push(nuevaFac);
   o.factura = nuevaFac;
   // V199: vincular la misma factura a las OC marcadas del mismo proveedor
@@ -18651,7 +18700,17 @@ function ctrFacturas(c){
   });
 }
 function ctrAvance(c){
-  var ej=ctrFacturas(c).reduce(function(s,f){return s+(Number(f.total)||0);},0);
+  var cf=ctrFacturas(c), uu={};
+  cf.forEach(function(f){ if(f.uuid) uu[String(f.uuid).toUpperCase()]=1; });
+  var ej=cf.reduce(function(s,f){return s+(Number(f.total)||0);},0);
+  // V369 (CB.3): + facturas ligadas a las OC (pedido abierto) de sus quincenas, sin contar dos veces un UUID
+  getReqs().forEach(function(r){
+    if(!r.comb||r.comb.contratoId!==c.id) return;
+    getOrds().forEach(function(o){ if(o.reqId!==r.id) return; pagFacturasDe(o).forEach(function(f){
+      var k=f.uuid?String(f.uuid).toUpperCase():""; if(k&&uu[k]) return; if(k) uu[k]=1;
+      ej+=parseFloat(f.monto)||0;
+    }); });
+  });
   ej=Math.round(ej*100)/100;
   var max=Number(c.max)||0, min=Number(c.min)||0;
   var pct=max>0?ej/max*100:0;
@@ -18846,8 +18905,14 @@ function csolNoCuenta(s){ return /RECHAZ|CANCEL/.test(String(s.estado||"")); }
 function csolDelContrato(c){ return getSols().filter(function(s){ return s.comb&&s.comb.contratoId===c.id&&!csolNoCuenta(s); }); }
 /** Monto ya solicitado contra el contrato (estimados de las quincenas). */
 function csolComprometido(c,excluirId){
+  // V369 (CB.3): con suficiencia cuenta su importe (ampliaciones y cierre de la quincena: lo no gastado se libera)
+  var reqs=getReqs();
   return Math.round(csolDelContrato(c).filter(function(s){return s.id!==excluirId;})
-    .reduce(function(t,s){return t+(Number(s.comb.estimado)||0);},0)*100)/100;
+    .reduce(function(t,s){
+      var r=s.comb.reqId?reqs.filter(function(x){return x.id===s.comb.reqId;})[0]:null;
+      var v=r&&r.sufEstado==="OTORGADA"&&r.sufImporte!=null?r.sufImporte:s.comb.estimado;
+      return t+(Number(v)||0);
+    },0)*100)/100;
 }
 function csolNuevo(id){
   var c=getContratos().filter(function(x){return x.id===id;})[0]; if(!c) return;
@@ -18951,6 +19016,218 @@ function csolAlAutorizar(s){
   s.estado="REQUISITADO"; s.clasificadoPor=s.registrador; s.fechaClasificacion=s.fechaRegistro;
   s.comb.reqId=req.id; s.comb.reqFolio=req.folio;
   return req;
+}
+
+// ============================================================
+// V369 · CB.3 PEDIDO ABIERTO DE LA QUINCENA (sección 5G, puntos 3 y 4)
+// ============================================================
+// La OC de la solicitud de combustible de una quincena es un pedido abierto:
+// acepta varias facturas y cada una descuenta del saldo de la suficiencia
+// (r.sufImporte). Si una factura rebasa el saldo NO se liga: se pide una
+// ampliación de suficiencia (regla F6) que Tesorería otorga o niega en
+// Suficiencia. Al otorgarla crecen la suficiencia, la requisición y la OC.
+// Al cerrar la quincena (ya terminada) la suficiencia, la requisición y la OC
+// quedan en lo facturado, se libera el resto y ya no se ligan más facturas.
+// r.sufInicial guarda el importe del oficio original de suficiencia.
+var PAB_TOL=0.005;
+function pabR2(n){ return Math.round((Number(n)||0)*100)/100; }
+function pabReqDeOC(o){
+  if(!o||!o.reqId) return null;
+  var r=getReqs().filter(function(x){return x.id===o.reqId;})[0];
+  return r&&r.comb?r:null;
+}
+function pabOCsDeReq(r){ return getOrds().filter(function(o){return o.reqId===r.id;}); }
+/** Suficiencia, facturado y saldo del pedido abierto (una factura ligada a dos OC cuenta una vez). */
+function pabSituacion(r){
+  var ocs=pabOCsDeReq(r), vistos={}, fact=0, nf=0;
+  ocs.forEach(function(o){ pagFacturasDe(o).forEach(function(f){
+    var k=f.uuid?"U:"+String(f.uuid).toUpperCase():"N:"+o.id+"|"+(f.numero||"")+"|"+(f.monto||"");
+    if(vistos[k]) return; vistos[k]=1; fact+=parseFloat(f.monto)||0; nf++;
+  }); });
+  var suf=pabR2(r.sufImporte!=null?r.sufImporte:r.total);
+  fact=pabR2(fact);
+  return {suf:suf, facturado:fact, saldo:pabR2(suf-fact), nFacturas:nf, ocs:ocs,
+    pend:r.ampPend||null, cerrada:!!r.combCierre, Q:csolQuincena(r.comb&&r.comb.quincena)};
+}
+/** Ajusta total, subtotal e IVA (16 %) de la requisición u OC del pedido abierto (una sola partida LOTE). */
+function pabAjustarTotal(doc,T){
+  var sub=pabR2(T/1.16);
+  doc.total=pabR2(T); doc.subtotal=sub; doc.iva=pabR2(T-sub);
+  if(doc.productos&&doc.productos.length===1){
+    var p=doc.productos[0]; p.precio=String(sub); if(p.importe!=null) p.importe=String(sub);
+  }
+}
+/** Resumen para la tabla de Suficiencia, el modal de la factura y el Expediente. */
+function pabResumenHTML(r){
+  var st=pabSituacion(r);
+  var h="<div style='font-size:10px;color:#1e3a8a;white-space:normal;max-width:260px;margin-top:3px;'>⛽ <b>Pedido abierto</b>"
+    +(st.Q?" · "+hiEsc(st.Q.label):"")+"<br>Facturado "+fmt(st.facturado)+" de "+fmt(st.suf)
+    +" ("+st.nFacturas+" fact.) · saldo <b>"+fmt(st.saldo)+"</b>";
+  (r.ampliaciones||[]).filter(function(a){return a.estado==="OTORGADA";}).forEach(function(a){
+    h+="<br>Ampliación +"+fmt(a.monto)+" ("+hiEsc(String(a.fechaRes||"").slice(0,10))+")";
+  });
+  if(st.pend) h+="<br><span style='color:#c2410c;font-weight:700;'>⏳ Ampliación pendiente por "+fmt(st.pend.monto)+"</span>";
+  if(st.cerrada) h+="<br><span style='color:#166534;font-weight:700;'>🔒 Quincena cerrada · liberado "+fmt(r.combCierre.liberado)+"</span>";
+  return h+"</div>";
+}
+/** Al ligar una factura a la OC: valida el saldo. Devuelve true si se puede ligar. */
+function pabValidarFactura(o,monto,fac){
+  var r=pabReqDeOC(o); if(!r) return true;
+  var st=pabSituacion(r), m=pabR2(monto);
+  if(st.cerrada){ toast("La "+(st.Q?st.Q.label:"quincena")+" ya se cerró: no se ligan más facturas a "+o.folio,"err"); return false; }
+  if(st.pend){ toast("Hay una ampliación de suficiencia pendiente por "+fmt(st.pend.monto)+" en "+r.folio+": espera a que Tesorería la resuelva","err"); return false; }
+  if(m<=st.saldo+PAB_TOL) return true;
+  var falta=pabR2(m-st.saldo);
+  if(confirm("La factura de "+fmt(m)+" rebasa el saldo del pedido abierto "+o.folio+".\n\n"
+    +"Suficiencia: "+fmt(st.suf)+"\nYa facturado: "+fmt(st.facturado)+"\nSaldo: "+fmt(st.saldo)+"\nFalta: "+fmt(falta)+"\n\n"
+    +"No se puede ligar sin ampliación de suficiencia (F6).\n¿Pedir a Tesorería una ampliación por "+fmt(falta)+"?")){
+    pabPedirAmpliacion(r.id,falta,fac);
+  }
+  return false;
+}
+function pabPedirAmpliacion(reqId,monto,fac){
+  var motivo=prompt("Motivo de la ampliación de suficiencia por "+fmt(monto)+":","Facturas de la quincena por arriba del estimado");
+  if(motivo===null) return;
+  motivo=String(motivo).trim();
+  if(!motivo){ toast("Escribe el motivo de la ampliación","err"); return; }
+  var reqs=getReqs(), r=reqs.filter(function(x){return x.id===reqId;})[0]; if(!r) return;
+  if(r.ampPend){ toast("Ya hay una ampliación pendiente en "+r.folio,"err"); return; }
+  r.ampPend={id:String(Date.now()), monto:pabR2(monto), motivo:motivo, por:SE.nombre, fecha:new Date().toISOString(),
+    factura:fac?{numero:fac.numero||"", uuid:fac.uuid||"", monto:pabR2(fac.monto), proveedor:fac.proveedor||""}:null};
+  (r.sufHist=r.sufHist||[]).push({fecha:new Date().toISOString(),usuario:SE.nombre,accion:"AMPLIACIÓN SOLICITADA",nota:motivo,importe:pabR2(monto)});
+  if(!setReqs(reqs)){ toast("Error al guardar la ampliación","err"); return; }
+  try{ uBadges(); }catch(e){}
+  toast("Ampliación de "+fmt(monto)+" enviada a Suficiencia ("+r.folio+"). Liga la factura cuando Tesorería la otorgue","ok");
+}
+function pabOtorgarAmpliacion(reqId){
+  if(!(SE&&SE.p&&SE.p.suf)){ toast("Solo Tesorería otorga la ampliación","err"); return; }
+  var reqs=getReqs(), r=reqs.filter(function(x){return x.id===reqId;})[0]; if(!r||!r.ampPend) return;
+  var a=r.ampPend, st=pabSituacion(r), nuevo=pabR2(st.suf+a.monto);
+  // V370: el oficio de ampliación va dirigido al solicitante del gasto, como el de suficiencia
+  var dest=String(r.solicitante||"").trim().toUpperCase(), cargo=sufCargoDe(r.solicitante);
+  if(!dest){ toast("La requisición no tiene solicitante; no se puede hacer el oficio de ampliación","err"); return; }
+  if(!cargo){ toast("El usuario "+dest+" no tiene cargo. Pide al Administrador que lo capture en Configuración → Usuarios y vuelve a intentar.","err"); return; }
+  var nOf=(r.ampliaciones||[]).filter(function(x){return x.estado==="OTORGADA";}).length+1;
+  if(!confirm("Otorgar ampliación de suficiencia a "+r.folio+"\n\nSuficiencia actual: "+fmt(st.suf)+"\nAmpliación: "+fmt(a.monto)
+    +"\nNueva suficiencia: "+fmt(nuevo)+(r.sufPartida?"\nPartida: "+r.sufPartida:"")+"\n\nMotivo: "+a.motivo
+    +"\n\nSe generará el oficio de ampliación "+nOf+" con fecha de hoy.")) return;
+  if(r.sufInicial==null) r.sufInicial=st.suf;
+  r.sufImporte=nuevo; pabAjustarTotal(r,nuevo);
+  (r.ampliaciones=r.ampliaciones||[]).push(Object.assign({},a,{estado:"OTORGADA",resPor:SE.nombre,fechaRes:new Date().toISOString(),
+    sufAntes:st.suf, sufDespues:nuevo,
+    oficio:{num:nOf, fecha:ccHoyLocal(), destinatario:dest, cargo:cargo, ejercicio:(r.sufOficio&&r.sufOficio.ejercicio)||EJERCICIO}}));
+  delete r.ampPend;
+  (r.sufHist=r.sufHist||[]).push({fecha:new Date().toISOString(),usuario:SE.nombre,accion:"AMPLIACIÓN OTORGADA",nota:a.motivo,importe:a.monto});
+  if(!setReqs(reqs)){ toast("Error al guardar","err"); return; }
+  // La OC del pedido abierto crece con la suficiencia
+  var ords=getOrds(), ocs=ords.filter(function(o){return o.reqId===r.id;});
+  if(ocs.length===1){ pabAjustarTotal(ocs[0],nuevo); if(ocs[0].estado==="PAGADA"){ ocs[0].estado="PAGO PARCIAL"; ocs[0].pagada=false; } setOrds(ords); }
+  registrarAutorizacion("AMPLIACION SUFICIENCIA",r.folio,SE.nombre,"+"+fmt(a.monto)+" (de "+fmt(st.suf)+" a "+fmt(nuevo)+"): "+a.motivo);
+  try{ uBadges(); }catch(e){} rSuficiencia();
+  toast("✔ Ampliación otorgada · suficiencia de "+r.folio+": "+fmt(nuevo)+". Ya se puede ligar la factura","ok");
+  pabImprimirOficioAmp(r.id,r.ampliaciones[r.ampliaciones.length-1].id);
+}
+// ── V370 · Oficio de ampliación de suficiencia presupuestal ──
+// Mismo membrete, fundamento y firma que el oficio de suficiencia. Cita el
+// oficio original, las ampliaciones anteriores, esta ampliación y la nueva
+// suficiencia total. Lo que no se gaste se libera al cerrar la quincena.
+function pabOficioAmpHTML(r,a){
+  var e=hiEsc, o=a.oficio||{}, of0=r.sufOficio||{}, ej=o.ejercicio||EJERCICIO;
+  var otorgadas=(r.ampliaciones||[]).filter(function(x){return x.estado==="OTORGADA";});
+  var previas=otorgadas.filter(function(x){return (x.oficio&&x.oficio.num||0)<(o.num||0);});
+  var inicial=r.sufInicial!=null?r.sufInicial:(a.sufAntes||0);
+  var antes=a.sufAntes!=null?a.sufAntes:pabR2(inicial+previas.reduce(function(t,x){return t+(Number(x.monto)||0);},0));
+  var despues=a.sufDespues!=null?a.sufDespues:pabR2(antes+(Number(a.monto)||0));
+  var Q=r.comb?csolQuincena(r.comb.quincena):null;
+  var objeto=String(r.descripcion||"").trim().toUpperCase().replace(/\.$/,"");
+  var fila=function(k,v){ return "<tr><td>"+k+"</td><td class='b'>"+v+"</td></tr>"; };
+  return sufOficioMarco("Oficio de Ampliación de Suficiencia "+r.folio+" ("+(o.num||1)+")",
+    "<p class='der' style='margin-bottom:9pt;'>Tlacotalpan, Veracruz, a "+sufFechaTxt(o.fecha)+".</p>"
+    +"<p class='der b' style='margin-left:6.5cm;'>ASUNTO: Ampliación "+(o.num||1)+" de la suficiencia presupuestal para la requisición "+e(r.folio)+"</p>"
+    +"<div class='cuerpo'>"
+    +"<p class='b'>"+e(o.destinatario||"")+"</p><p class='b'>"+e(o.cargo||"")+"</p><p class='b' style='margin-bottom:12pt;'>P R E S E N T E.</p>"
+    +"<p class='j'>En atención a la solicitud de ampliación de fecha "+sufFechaTxt(String(a.fecha||"").slice(0,10))+", relativa a la requisición "+e(r.folio)
+      +" de fecha "+sufFechaTxt(r.fecha)+(objeto?" ("+e(objeto)+")":"")+", que cuenta con suficiencia presupuestal otorgada mediante oficio de fecha "+sufFechaTxt(of0.fecha)
+      +(Q?", correspondiente a la "+e(Q.label)+" ("+e(Q.ini)+" al "+e(Q.fin)+")":"")
+      +", y cuyo motivo es: «"+e(a.motivo||"")+"», "+SUF_FUNDAMENTO+", le informo que existe suficiencia presupuestal para ampliar el importe reservado en los términos siguientes:</p>"
+    +"<table><tr><th style='width:52%;'>Concepto</th><th>Dato</th></tr>"
+      +fila("Partida presupuestal",sufPartidaTxt(r)+(r.sufPartidaProvisional?"<div class='prov'>Partida provisional — confirmar clave</div>":""))
+      +fila("Fuente de financiamiento",e(sufFuenteTxt(r.fondo,ej)))
+      +fila("Suficiencia original (oficio del "+sufFechaTxt(of0.fecha)+")",mtoFmt(inicial))
+      +(previas.length?fila("Ampliaciones anteriores ("+previas.length+")",mtoFmt(previas.reduce(function(t,x){return t+(Number(x.monto)||0);},0))):"")
+      +fila("Suficiencia antes de esta ampliación",mtoFmt(antes))
+      +fila("Importe de esta ampliación (IVA incluido)",mtoFmt(a.monto))
+      +fila("Nueva suficiencia total",mtoFmt(despues))
+    +"</table>"
+    +"<p class='j'>El importe ampliado queda reservado en la misma partida para esta requisición y se registrará como comprometido en el pedido correspondiente. La presente ampliación es válida únicamente para el ejercicio fiscal "+ej+" y para el objeto señalado; no autoriza por sí misma el pago"
+      +(r.comb?". Al cierre de la quincena, el importe no ejercido se liberará.":".")+"</p>"
+    +sufOficioCierre()
+    +"</div>");
+}
+function pabImprimirOficioAmp(reqId,ampId){
+  var r=getReqs().filter(function(x){return x.id===reqId;})[0];
+  var a=r&&(r.ampliaciones||[]).filter(function(x){return x.id===ampId&&x.estado==="OTORGADA";})[0];
+  if(!a){ toast("No se encontró la ampliación otorgada","err"); return; }
+  if(!a.oficio){ toast("Esta ampliación se otorgó antes de V370 y no tiene datos de oficio","err"); return; }
+  rqAbrirVentana(pabOficioAmpHTML(r,a));
+}
+function pabNegarAmpliacion(reqId){
+  if(!(SE&&SE.p&&SE.p.suf)){ toast("Solo Tesorería resuelve la ampliación","err"); return; }
+  var reqs=getReqs(), r=reqs.filter(function(x){return x.id===reqId;})[0]; if(!r||!r.ampPend) return;
+  var mot=prompt("No otorgar la ampliación de "+fmt(r.ampPend.monto)+" ("+r.folio+").\nEscribe el motivo:");
+  if(mot===null) return; mot=String(mot).trim();
+  if(!mot){ toast("Escribe el motivo","err"); return; }
+  var a=r.ampPend;
+  (r.ampliaciones=r.ampliaciones||[]).push(Object.assign({},a,{estado:"NEGADA",resPor:SE.nombre,fechaRes:new Date().toISOString(),motivoRes:mot}));
+  delete r.ampPend;
+  (r.sufHist=r.sufHist||[]).push({fecha:new Date().toISOString(),usuario:SE.nombre,accion:"AMPLIACIÓN NEGADA",nota:mot,importe:a.monto});
+  if(!setReqs(reqs)){ toast("Error al guardar","err"); return; }
+  try{ uBadges(); }catch(e){} rSuficiencia();
+  toast("Ampliación no otorgada · la factura no se liga a "+r.folio,"ok");
+}
+/** ¿Se puede cerrar ya? Devuelve "" o el motivo por el que no. */
+function pabPorQueNoCerrar(r){
+  var st=pabSituacion(r);
+  if(st.cerrada) return "La quincena ya está cerrada";
+  if(st.pend) return "Hay una ampliación pendiente";
+  if(!st.ocs.length) return "Todavía no hay orden de compra";
+  if(st.Q&&ctrHoy()<=st.Q.fin) return "La "+st.Q.label+" termina el "+st.Q.fin+"; se cierra a partir del día siguiente";
+  return "";
+}
+function pabCerrar(reqId){
+  if(!(SE&&SE.p&&(SE.p.suf||SE.p.adq))){ toast("No tienes permiso para cerrar la quincena","err"); return; }
+  var reqs=getReqs(), r=reqs.filter(function(x){return x.id===reqId;})[0]; if(!r||!r.comb) return;
+  var no=pabPorQueNoCerrar(r); if(no){ toast(no,"err"); return; }
+  var st=pabSituacion(r), lib=pabR2(st.suf-st.facturado);
+  if(!confirm("Cerrar el pedido abierto de la "+(st.Q?st.Q.label:"quincena")+" ("+r.folio+")\n\n"
+    +"Suficiencia: "+fmt(st.suf)+"\nFacturado: "+fmt(st.facturado)+" ("+st.nFacturas+" facturas)\nSe libera: "+fmt(lib)+"\n\n"
+    +"La suficiencia y la orden de compra quedan en "+fmt(st.facturado)+" y ya no se podrán ligar más facturas.\n¿Cerrar la quincena?")) return;
+  if(r.sufInicial==null) r.sufInicial=st.suf;
+  r.combCierre={fecha:new Date().toISOString(), por:SE.nombre, suficiencia:st.suf, facturado:st.facturado, liberado:lib};
+  r.sufImporte=st.facturado; pabAjustarTotal(r,st.facturado);
+  (r.sufHist=r.sufHist||[]).push({fecha:new Date().toISOString(),usuario:SE.nombre,accion:"QUINCENA CERRADA",nota:"Se libera "+fmt(lib),importe:st.facturado});
+  if(!setReqs(reqs)){ toast("Error al guardar","err"); return; }
+  // La OC queda en lo facturado; si lo pagado ya lo cubre, queda liquidada
+  var ords=getOrds(), liquidada=false;
+  ords.forEach(function(o){
+    if(o.reqId!==r.id) return;
+    pabAjustarTotal(o,st.facturado);
+    o.pedidoCerrado=true;
+    if(st.facturado<=PAB_TOL){ o.estado="CERRADO"; return; }
+    var pag=Number(o.pagadoAcum)||0;
+    if(pag>0&&pag>=o.total-0.5){
+      var recibida=getComps().some(function(c){return c.ordId===o.id;})||o.estado==="SURTIDA"||o.estado==="PAGADA"||o.estado==="PAGO PARCIAL";
+      o.estado=recibida?"PAGADA":"GENERADA"; o.pagada=true; liquidada=true;
+    }
+  });
+  setOrds(ords);
+  if(liquidada){
+    var sols=getSols(), s=sols.filter(function(x){return x.id===r.solId||x.folio===r.solFolio;})[0];
+    if(s){ s.estado="PAGADO"; setSols(sols); }
+  }
+  registrarAutorizacion("CIERRE QUINCENA COMBUSTIBLE",r.folio,SE.nombre,(st.Q?st.Q.label+" · ":"")+"facturado "+fmt(st.facturado)+" · liberado "+fmt(lib));
+  try{ uBadges(); }catch(e){} rSuficiencia();
+  toast("🔒 Quincena cerrada · se liberan "+fmt(lib)+(liquidada?" · OC liquidada":""),"ok");
 }
 
 // ============================================================
