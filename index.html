@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Sistema de Egresos — versión V373  ·  28 de diciembre de 2026
+  Sistema de Egresos — versión V374  ·  28 de diciembre de 2026
   Cambios respecto a V300:
     V301 · errores de Supabase visibles (avisoSupabase) · Fondos de solo lectura
     V302 · catálogos leídos desde Supabase, ya no escritos en este archivo
@@ -179,13 +179,16 @@
     V373 · OM.7a–c y PD.2 (5C-B): Configuración → Firmantes por ejercicio; los formatos con fecha de 2027 toman de ahí nombre y
            cargo con las firmas definitivas (el OIC ya no firma; vale y acta solo quien entrega, quien recibe y Oficial Mayor).
            Los de 2026 se reimprimen igual. Requiere migraciones_sql/2026-12-28_crear_firmantes.sql
+    V374 · PD.1 (5C-B): los pagos directos pasan por Suficiencia: el importe se captura en la Clasificación, Tesorería asigna la
+           partida y genera el oficio, y sin suficiencia (o por más de lo otorgado) no se emite la orden de pago directa. Los
+           clasificados antes no la exigen. Al cancelar una orden de pago directa ya se puede generar otra.
 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js" async></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sistema de Egresos V373 - H. Ayuntamiento de Tlacotalpan</title>
+<title>Sistema de Egresos V374 - H. Ayuntamiento de Tlacotalpan</title>
 <style>
 /* ─── TOKENS ──────────────────────────────────────────────── */
 :root{
@@ -1042,7 +1045,7 @@ tr:last-child td{border-bottom:none;}
 
 <!-- V314 · REQUISICIONES: SUFICIENCIA PRESUPUESTAL (paso 3.1) -->
 <div class="sec" id="sec-suficiencia">
-  <div class="sec-hdr"><div class="sec-hdr-txt"><h3>💰 Suficiencia Presupuestal</h3><p>Tesorería confirma si hay suficiencia para cada requisición, ya con su importe. Sin suficiencia no se puede hacer la orden de compra.</p></div></div>
+  <div class="sec-hdr"><div class="sec-hdr-txt"><h3>💰 Suficiencia Presupuestal</h3><p>Tesorería confirma si hay suficiencia para cada requisición o pago directo, ya con su importe. Sin suficiencia no se puede hacer la orden de compra ni la orden de pago directa.</p></div></div>
   <div class="card">
     <div class="fb" style="margin-bottom:10px;">
       <input type="text" id="suf-q" placeholder="Buscar folio, área o solicitante..." oninput="rSuficiencia()">
@@ -1055,7 +1058,7 @@ tr:last-child td{border-bottom:none;}
     </div>
     <div class="tw"><table>
       <thead><tr>
-        <th>Requisición</th><th>Fecha</th><th>Área</th><th>Solicitante</th><th>Fuente</th><th>Programa</th>
+        <th>Requisición o solicitud</th><th>Fecha</th><th>Área</th><th>Solicitante</th><th>Fuente</th><th>Programa</th>
         <th style="text-align:right;">Importe</th><th style="text-align:center;">Suficiencia</th>
         <th style="text-align:center;white-space:nowrap;width:1%;">Acciones</th>
       </tr></thead>
@@ -1070,7 +1073,7 @@ tr:last-child td{border-bottom:none;}
   <div class="fg">
     <div class="fi full"><label>Partida presupuestal *</label><select id="suf-ok-partida" onchange="sufOkPartida()"></select></div>
     <div class="fi"><label>Capítulo</label><input type="text" id="suf-ok-cap" readonly placeholder="Se llena solo"></div>
-    <div class="fi"><label>Fecha del oficio *</label><input type="date" id="suf-ok-fecha"><div style="font-size:10.5px;color:var(--text3);margin-top:2px;">Por defecto, la fecha de la requisición. Puede ser posterior, no anterior.</div></div>
+    <div class="fi"><label>Fecha del oficio *</label><input type="date" id="suf-ok-fecha"><div style="font-size:10.5px;color:var(--text3);margin-top:2px;">Por defecto, la fecha de la requisición o solicitud. Puede ser posterior, no anterior.</div></div>
     <div class="fi full" id="suf-ok-aviso" style="display:none;font-size:11px;"></div>
     <!-- V317 · paso 3.4: la contratación la determinó el auxiliar en la requisición (solo lectura) -->
     <div class="fi full" style="border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;background:#fafafa;">
@@ -1090,7 +1093,7 @@ tr:last-child td{border-bottom:none;}
   <div class="fg"><div class="fi full"><label>Motivo *</label>
     <textarea id="suf-no-motivo" rows="3" placeholder="Ej. no hay saldo en la fuente elegida; cambiar a PARTICIPACIONES"></textarea>
   </div></div>
-  <div style="font-size:11px;color:var(--text3);">La requisición regresa al auxiliar para que corrija la fuente, el programa o el importe y la vuelva a mandar.</div>
+  <div style="font-size:11px;color:var(--text3);">Regresa al auxiliar para que corrija la fuente, el programa o el importe y la vuelva a mandar.</div>
   <div class="mf"><button class="btn bo" onclick="cm('m-suf-no')">Cancelar</button><button class="btn bd" onclick="sufNoConfirmar()">Regresar sin suficiencia</button></div>
 </div></div>
 
@@ -4802,6 +4805,7 @@ function expImporte(s,dx){
   if(dx.reqs.length) return dx.reqs.reduce(function(t,r){return t+(Number(r.total)||0);},0);
   if(dx.cc.length) return dx.cc.reduce(function(t,g){return t+(Number(g.montoEntregado||g.monto)||0);},0);
   if(dx.pagos.length) return dx.pagos.reduce(function(t,p){return t+(Number(p.total)||0);},0);
+  if(sufEsDirecto(s)) return Number(s.sufTotal)||0; // V374
   return 0;
 }
 function expBuscarSol(q){
@@ -4825,7 +4829,7 @@ function expEtapa(s,dx){
   if(s.estado==="CERRADO") return "CERRADO";
   if(s.estado==="PAGADO") return expFinal(s,dx); // V333 (MN.3)
   if(s.siguientePaso==="ENTREGA") return dx.cc.length?"CAJA CHICA":"POR ENTREGAR";
-  if(s.siguientePaso==="PAGO_DIRECTO") return dx.pagos.length?"PAGO DIRECTO":"POR PAGAR";
+  if(s.siguientePaso==="PAGO_DIRECTO") return dx.pagos.length?"PAGO DIRECTO":sufPermitePD(s)?"POR PAGAR":s.sufEstado==="PENDIENTE"?"EN SUFICIENCIA":"SIN SUFICIENCIA"; // V374
   if(!dx.reqs.length) return "POR REQUISITAR";
   var r=dx.reqs[0];
   if(r.sufEstado==="PENDIENTE") return "EN SUFICIENCIA";
@@ -5030,7 +5034,11 @@ function bandTareas(s,dx){
     bandDocsFaltan(s,dx,2).forEach(function(i){ add("for",i.doc+" por subir"); });
   }
   if(ruta==="ENTREGA"&&!dx.cc.length) add("pp","Vale de caja chica por entregar");
-  if(ruta==="PAGO_DIRECTO"&&!dx.pagos.length) add("pp","Orden de pago directa");
+  if(ruta==="PAGO_DIRECTO"&&!dx.pagos.length){ // V374 (PD.1)
+    if(sufPermitePD(s)) add("pp","Orden de pago directa");
+    else if(s.sufEstado==="PENDIENTE") add("suf","Pago directo · "+sMonto(s.sufTotal));
+    else add("cla","Regresó sin suficiencia"+(s.sufMotivo?": "+s.sufMotivo:""));
+  }
   var et=expEtapa(s,dx);
   dx.pagos.filter(pagEnTramite).forEach(function(p){ add("tra",p.folio+" · "+sMonto(p.total)+" · "+sProv(p.beneficiario)); }); // V339 (MN.10)
   if(et==="PAGADO"||et==="PAGADO · POR COMPROBAR"||et==="CERRADO")
@@ -5329,7 +5337,7 @@ function expChecklist(s,dx){
   var r0=dx.reqs[0]||null, ctr=r0&&r0.contratacion||null;
   var ruta=s.siguientePaso||"";
   var conReq=ruta==="REQUISICION_CONTADO"||ruta==="REQUISICION_CREDITO"||dx.reqs.length>0;
-  var sinSuf=ruta==="ENTREGA"||ruta==="PAGO_DIRECTO";
+  var sinSuf=ruta==="ENTREGA"||(ruta==="PAGO_DIRECTO"&&!sufEsDirecto(s)); // V374
   var ctx={importe:expImporte(s,dx), nivelA:Number(getMontos(ej).nivelAMax)||5000,
     exc:!!(ctr&&ctr.requiereDictamen), reqContrato:!!(ctr&&ctr.requiereContrato), especie:conReq};
   var res={ejercicio:ej, version:mz.version, tipo:col, items:[], sinColumna:!col, sinContratacion:conReq&&dx.reqs.length>0&&!ctr, obligatorios:0, listos:0, faltan:[]};
@@ -5378,7 +5386,8 @@ function expChecklist(s,dx){
       case "sol": return {e:"gen",d:s.folio};
       case "req": return dx.reqs.length?{e:"gen",d:folios(dx.reqs)}:(conReq?{e:"falta"}:{e:"na",d:"Esta ruta no lleva requisición"});
       case "suf":
-        if(sinSuf) return {e:"na",d:"Caja chica y pago directo no pasan por suficiencia"};
+        if(sinSuf) return {e:"na",d:ruta==="ENTREGA"?"La caja chica no pasa por suficiencia":"Pago directo anterior a la suficiencia (V374)"};
+        if(ruta==="PAGO_DIRECTO") return s.sufEstado==="OTORGADA"?{e:"gen",d:"Partida "+(s.sufPartida||"—")}:{e:"falta"}; // V374
         if(r0&&!r0.sufEstado) return {e:"na",d:"Requisición anterior a la suficiencia (V314)"};
         return dx.reqs.some(function(r){return r.sufEstado==="OTORGADA";})?{e:"gen",d:"Partida "+(r0.sufPartida||"—")}:{e:"falta"};
       case "oc": return dx.ords.length?{e:"gen",d:folios(dx.ords)}:(conReq?{e:"falta"}:{e:"na",d:"Esta ruta no lleva orden de compra"});
@@ -5666,11 +5675,23 @@ function expArmar(s){
   }
   // Ruta: pago directo
   if(s.siguientePaso==="PAGO_DIRECTO"){
+    // V374 (PD.1): suficiencia del pago directo
+    (s.sufHist||[]).filter(function(h){return h.accion!=="OTORGADA";}).forEach(function(h){
+      E({t:(h.accion==="SIN SUFICIENCIA"?"✖ Sin suficiencia":"📨 Reenviada a suficiencia"),err:h.accion==="SIN SUFICIENCIA",alerta:h.accion!=="SIN SUFICIENCIA",cuando:h.fecha,quien:h.usuario,m:verSensible()?hiEsc(h.nota||""):""});
+    });
+    if(s.sufEstado==="OTORGADA") E({t:"💰 Suficiencia presupuestal",ok:true,fecha:s.sufOficio&&s.sufOficio.fecha,cuando:s.sufFecha,quien:s.sufPor,
+      m:"Partida <b>"+hiEsc(s.sufPartida)+"</b> "+hiEsc(s.sufPartidaNombre||"")+" · "+sMonto(s.sufImporte),
+      b:verSensible()?expBoton("🖨️ Oficio de suficiencia",function(){sufImprimirOficio(s.id);}):""});
+    else if(s.sufEstado){
+      E({t:"Suficiencia presupuestal",pend:true,alerta:s.sufEstado==="SIN SUFICIENCIA",m:s.sufEstado==="SIN SUFICIENCIA"?"Regresada al auxiliar: "+hiEsc(s.sufMotivo||""):"En revisión de Tesorería"});
+      if(s.sufEstado==="PENDIENTE"&&p("suf")) pend.push(expP(1,"💰 Dar suficiencia",function(){showSec("sec-suficiencia",null);}));
+      if(s.sufEstado==="SIN SUFICIENCIA"&&p("cmp")) pend.push(expP(1,"✏️ Corregir y reenviar",function(){abrirComp(s.id);}));
+    }
     var pd=dx.pagos.filter(function(x){return x.esPagoDirecto||x.solId===s.id;});
     if(pd.length) pd.forEach(function(x){ var ep=expPagoEstado(x,pend,p); // V339 (MN.10)
       E({t:"💳 Orden de pago directa "+x.folio+ep.t,ok:true,alerta:ep.alerta,fecha:x.fecha,cuando:x.fechaCreacion,quien:x.creadoPor,m:"Importe <b>"+sMonto(x.total)+"</b> · "+hiEsc(sProv(x.beneficiario))+ep.m,b:verSensible()?expBoton("🖨️ Orden de pago",function(){rqAbrirVentana(pagBuildOP(x));})+ep.b+(p("pag")?expBoton("🚫 Cancelar orden de pago",function(){pagCancelarAbrir(x.id,pagRefrescarVista);}):""):""}); }); // V359
     (dx.pagosCanc||[]).filter(function(x){return x.esPagoDirecto||x.solId===s.id;}).forEach(function(x){ E(expPagoCancEntrada(x)); }); // V359
-    if(!pd.length){ E({t:"Orden de pago directa",pend:true}); if(p("pag")) pend.push(expP(3,"💳 Generar OP directa",function(){abrirOPDirecta(s.id);})); }
+    if(!pd.length){ E({t:"Orden de pago directa",pend:true}); if(p("pag")&&sufPermitePD(s)) pend.push(expP(3,"💳 Generar OP directa",function(){abrirOPDirecta(s.id);})); }
   }
   // Ruta: requisición
   var conReq=s.siguientePaso==="REQUISICION_CONTADO"||s.siguientePaso==="REQUISICION_CREDITO"||dx.reqs.length;
@@ -7473,7 +7494,8 @@ function uBadges(){
   // V314: Tesorería ve las pendientes; el auxiliar, las que le regresaron
   var es=document.getElementById("bdg-suf");
   if(es&&SE){ var ccS=sufSolsCajaChica(); // V353 (CF.9): sin caja chica
-    es.textContent=getReqs().filter(function(r){return (r.sufEstado===(SE.p&&SE.p.suf?"PENDIENTE":"SIN SUFICIENCIA")||(SE.p&&SE.p.suf&&r.ampPend))&&sufAplica(r,ccS);}).length; } // V369: + ampliaciones
+    es.textContent=getSols().filter(function(s){return sufEsDirecto(s)&&s.sufEstado===(SE.p&&SE.p.suf?"PENDIENTE":"SIN SUFICIENCIA");}).length // V374
+      +getReqs().filter(function(r){return (r.sufEstado===(SE.p&&SE.p.suf?"PENDIENTE":"SIN SUFICIENCIA")||(SE.p&&SE.p.suf&&r.ampPend))&&sufAplica(r,ccS);}).length; } // V369: + ampliaciones
   try{ if(menuNuevoActivo()) mpMenuContar(); }catch(e){} // V336b: contador de las etapas en el menú
 }
 
@@ -8021,7 +8043,7 @@ function rHist(){
     var btnSig="";
     if(esAuxAdmin){
       if(s.estado==="COMPLEMENTADO"&&s.siguientePaso==="PAGO_DIRECTO"){
-        btnSig="<button class='btn bvino btm' onclick=\"abrirOPDirecta('"+s.id+"')\">💳 Generar OP Directa</button>";
+        btnSig=!sufPermitePD(s)?"<span style='font-size:10px;color:#92400e;'>💰 "+(s.sufEstado==="PENDIENTE"?"En suficiencia":"Sin suficiencia")+"</span>":"<button class='btn bvino btm' onclick=\"abrirOPDirecta('"+s.id+"')\">💳 Generar OP Directa</button>";
       } else if(s.estado==="COMPLEMENTADO"&&!s.esCajaChica){
         btnSig="<button class='btn bvino btm' onclick=\"irAReqDesdeSol('"+s.id+"')\">→ Ir a Requisición</button>";
       } else if(s.estado==="COMPLEMENTADO"&&s.esCajaChica){
@@ -8498,7 +8520,7 @@ function abrirComp(id){
     +"<div class='fi full' id='c-div-como'><label>¿Cómo se paga? *</label>"
     +"<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;'>"
     +compComoOpcion("CAJA","💵 Caja chica","c-como-cc-desc",tipoSolAct==="DONACIONES A TERCEROS"?"Donación en <b>efectivo</b> del fondo de caja chica. Va directo a Entrega, sin requisición.":"Efectivo del fondo de caja chica de Tesorería. Va directo a Entrega, sin requisición.",compComoInicial(s,chkCC,tipoPago))
-    +compComoOpcion("DIRECTO","💳 Pago directo","","Orden de Pago sin requisición: viáticos por transferencia y pagos a empleados o beneficiarios sin proveedor ni cotización.",compComoInicial(s,chkCC,tipoPago))
+    +compComoOpcion("DIRECTO","💳 Pago directo","","Suficiencia → Orden de Pago, sin requisición: viáticos por transferencia y pagos a empleados o beneficiarios sin proveedor ni cotización.",compComoInicial(s,chkCC,tipoPago))
     +compComoOpcion("CONTADO","🧾 Contado con requisición","","Requisición → Suficiencia → Orden de compra; se paga al recibir el bien o servicio.",compComoInicial(s,chkCC,tipoPago))
     +compComoOpcion("CREDITO","📅 Crédito con requisición","c-como-credito","Requisición → Suficiencia → Orden de compra; el proveedor entrega y se paga después (Cuentas por pagar).",compComoInicial(s,chkCC,tipoPago))
     +"</div></div>"
@@ -8523,6 +8545,8 @@ function abrirComp(id){
     +"<div class='cs'><div class='cst'>Datos presupuestales</div><div class='fg'>"
     +"<div class='fi'><label>Área (no modificable)</label><input type='text' id='c-area' value='"+s.area+"' readonly></div>"
     +"<div class='fi'><label>Fuente *</label><select id='c-fuente' onchange='compResugerirProg()'><option value=''>Seleccionar</option>"+mkOpt(s.fuente||"",fondos)+"</select></div>"
+    // V374 (PD.1): importe del pago directo, para la Suficiencia
+    +"<div class='fi' id='c-div-importe' style='display:none;'><label>Importe a pagar *</label><input type='number' id='c-importe' step='0.01' min='0.01' value='"+(Number(s.sufTotal)||"")+"'><div style='font-size:10.5px;color:var(--text3);margin-top:2px;'>Tesorería da la suficiencia por este importe.</div></div>"
     +"<div class='fi full'><label>Programa Presupuestal *</label><select id='c-prog'><option value=''>Seleccionar</option>"+mkOpt(s.programa||"",progs)+"</select></div>"
     +"<div class='fi' id='c-div-benef' style='display:"+(TIPOS_BENEF_OBL_COMP.indexOf(tipoSolAct)>=0?"flex":"none")+";'><label id='c-benef-lbl'>"+( tipoSolAct==="DONACIONES A TERCEROS"?"Donatario":(tipoSolAct==="APOYOS ECONOMICOS"||tipoSolAct==="APOYO ECONOMICO"?"Beneficiario":"Beneficiario"))+((tipoSolAct==="APOYO ECONOMICO"||tipoSolAct==="APOYOS ECONOMICOS"||tipoSolAct==="DONACIONES A TERCEROS")?" <span style='color:var(--red);'>*</span>":"")+"</label><input type='text' id='c-benef' value='"+(s.beneficiario||"")+"' placeholder='"+(tipoSolAct==="DONACIONES A TERCEROS"?"Nombre del donatario (obligatorio)":(tipoSolAct==="APOYO ECONOMICO"?"Nombre del beneficiario (obligatorio)":"Si aplica"))+"'></div>"
 
@@ -8661,6 +8685,8 @@ function compComoOpcion(valor,titulo,idDesc,desc,inicial){
     +"<input type='radio' name='c-como' value='"+valor+"'"+(inicial===valor?" checked":"")+" onchange='compComoCambio()' style='width:16px;height:16px;min-width:16px;flex:0 0 16px;margin:2px 0 0;padding:0;accent-color:var(--vino);'>"
     +"<span><b style='color:var(--vino);font-size:12.5px;'>"+titulo+"</b><br><span"+(idDesc?" id='"+idDesc+"'":"")+" style='font-size:11px;color:var(--text3);'>"+desc+"</span></span></label>";
 }
+// V374: pago directo clasificado antes de la suficiencia en pagos directos: no se le exige
+function compPDAnterior(s){ return !!s&&s.siguientePaso==="PAGO_DIRECTO"&&!s.sufEstado; }
 // Llena los controles ocultos que lee guardarComp()
 function compComoCambio(){
   var sel=document.querySelector("input[name='c-como']:checked"), v=sel?sel.value:"";
@@ -8673,6 +8699,8 @@ function compComoCambio(){
     if(op) op.style.borderColor=k===v?"var(--vino)":"var(--border)";
   });
   if(typeof toggleTipoCC==="function") toggleTipoCC();
+  var dImp=document.getElementById("c-div-importe"); // V374 (PD.1)
+  if(dImp) dImp.style.display=v==="DIRECTO"&&!compPDAnterior(getSols().filter(function(x){return x.id===compId;})[0])?"flex":"none";
   // V319: caja chica → la fuente por default es FISCALES (si no se ha elegido otra)
   var fte=document.getElementById("c-fuente");
   if(v==="CAJA"&&fte&&!fte.value){
@@ -8721,6 +8749,13 @@ function guardarComp(){
     toast("El beneficiario/donatario es obligatorio para este tipo de gasto","err");return;
   }
   document.getElementById("c-benef").style.border="";
+  // V374 (PD.1): el pago directo pasa a Suficiencia con su importe
+  var conSufPD=document.getElementById("c-pagodirecto").checked&&!compPDAnterior(s), impPD=0;
+  if(conSufPD){
+    impPD=Math.round((parseFloat(document.getElementById("c-importe").value)||0)*100)/100;
+    if(impPD<=0){toast("Escribe el importe a pagar","err");document.getElementById("c-importe").focus();return;}
+  }
+  var antesPD=[s.fuente||"",s.programa||"",Number(s.sufTotal)||0];
   s.fuente=fuente;
   s.programa=prog;
   // V320: si el auxiliar corrigió el tipo del solicitante, se exige motivo
@@ -8753,12 +8788,20 @@ function guardarComp(){
   } else {
     s.siguientePaso="REQUISICION_CONTADO";
   }
+  if(s.esPagoDirecto&&!s.esCajaChica&&conSufPD){ // V374 (PD.1)
+    var cambioPD=antesPD[0]!==fuente||antesPD[1]!==prog||Math.abs(antesPD[2]-impPD)>0.009;
+    if(s.sufEstado&&s.sufEstado!=="PENDIENTE"&&(s.sufEstado==="SIN SUFICIENCIA"||cambioPD))
+      (s.sufHist=s.sufHist||[]).push({fecha:new Date().toISOString(),usuario:SE.nombre,accion:"REENVIADA",importe:impPD,
+        nota:"Fuente: "+fuente+" · Programa: "+prog+" · Importe: "+mtoFmt(impPD)});
+    if(s.sufEstado!=="OTORGADA"||cambioPD) s.sufEstado="PENDIENTE";
+    s.sufTotal=impPD;
+  }
   s.clasificadoPor=SE.nombre; s.fechaClasificacion=new Date().toISOString(); // V325: para el Expediente
   if(s.estado==="APROBADO") s.estado="COMPLEMENTADO";
   compNombres=[];
   if(setSols(sols)){
     var msg=s.siguientePaso==="ENTREGA"?" → Siguiente: Entrega directa":
-            s.siguientePaso==="PAGO_DIRECTO"?" → Siguiente: Orden de Pago Directa":
+            s.siguientePaso==="PAGO_DIRECTO"?(sufPermitePD(s)?" → Siguiente: Orden de Pago Directa":" → Enviada a Suficiencia Presupuestal"):
             s.siguientePaso==="REQUISICION_CREDITO"?" → Siguiente: Requisición + Facturas Pendientes":
             " → Siguiente: Requisición + Orden de Pago";
     toast("✔ "+s.folio+" clasificada"+msg,"ok");
@@ -8771,6 +8814,9 @@ function guardarComp(){
         "💵 Registrar Gasto de Caja Chica para "+s.folio,
         function(){ irACCDesdeSol(s.id); }
       );
+    } else if(s.siguientePaso==="PAGO_DIRECTO"&&!sufPermitePD(s)){ // V374 (PD.1)
+      uBadges(); rSuficiencia();
+      if(SE.p.suf) mostrarSiguientePaso("💰 Dar suficiencia a "+s.folio,function(){ showSec("sec-suficiencia",null); });
     } else if(s.siguientePaso==="PAGO_DIRECTO"){
       mostrarSiguientePaso(
         "💳 Generar Orden de Pago Directa para "+s.folio,
@@ -9184,7 +9230,7 @@ function rqGuardar(){
 //   Solicitud → Autorización → Clasificación (auxiliar: tipo, ruta, fuente
 //   y programa) → Requisición con importe → SUFICIENCIA (Tesorero: sí/no)
 //   → Orden de compra.
-// · Solo requisiciones; caja chica y pago directo no pasan por aquí.
+// · Requisiciones y, desde V374 (PD.1), pagos directos; la caja chica no pasa por aquí.
 // · Sin suficiencia: regresa al auxiliar, que corrige fuente/programa aquí
 //   mismo o el importe en Modificar Requisición, y se reenvía.
 // · Las requisiciones creadas antes de V314 no tienen sufEstado y siguen
@@ -9192,7 +9238,22 @@ function rqGuardar(){
 // · La partida la asigna el Tesorero en el paso 3.2.
 var SUF_SEL=null;
 function sufPermiteOC(r){ return !r||!r.sufEstado||r.sufEstado==="OTORGADA"; }
-function sufBuscar(id){ var reqs=getReqs(); for(var i=0;i<reqs.length;i++){ if(reqs[i].id===id) return {reqs:reqs,r:reqs[i]}; } return {reqs:reqs,r:null}; }
+function sufBuscar(id){
+  var reqs=getReqs(); for(var i=0;i<reqs.length;i++){ if(reqs[i].id===id) return {reqs:reqs,r:reqs[i]}; }
+  var s=getSols().filter(function(x){return x.id===id&&sufEsDirecto(x);})[0]; // V374 (PD.1)
+  return {reqs:reqs,r:s?sufVistaPD(s):null};
+}
+// V374 (PD.1, decisión FI3): el pago directo lleva suficiencia. Como no tiene
+// requisición, sus datos (sufEstado, sufTotal, sufPartida…) viven en la solicitud.
+// Los clasificados antes de V374 no tienen sufEstado y no se les exige.
+function sufEsDirecto(s){ return !!s&&s.siguientePaso==="PAGO_DIRECTO"&&!!s.sufEstado&&s.estado!=="RECHAZADO"&&s.estado!=="CANCELADO"; }
+function sufPermitePD(s){ return !sufEsDirecto(s)||s.sufEstado==="OTORGADA"; }
+function sufVistaPD(s){ // la solicitud con los nombres de campo de una requisición
+  var r={esPD:true,id:s.id,solId:s.id,folio:s.folio,solFolio:"💳 Pago directo",fecha:s.fecha,area:s.area,solicitante:s.registrador,
+    fondo:s.fuente,programa:s.programa,descripcion:s.descripcion,total:s.sufTotal,estado:s.estado};
+  Object.keys(s).forEach(function(k){ if(/^suf/.test(k)) r[k]=s[k]; });
+  return r;
+}
 // V353 (CF.9): la caja chica no pasa por suficiencia (F4). Si una solicitud se
 // reclasificó a caja chica después de tener requisición (o en datos anteriores),
 // esa requisición no se lista ni se cuenta en Suficiencia, ni se pide en el Expediente.
@@ -9211,8 +9272,8 @@ function rSuficiencia(){
   var q=((document.getElementById("suf-q")||{value:""}).value||"").toUpperCase();
   var es=(document.getElementById("suf-es")||{value:"PENDIENTE"}).value;
   var ccS=sufSolsCajaChica(); // V353 (CF.9)
-  var lista=getReqs().filter(function(r){
-    if(!sufAplica(r,ccS)) return false;
+  var lista=getSols().filter(sufEsDirecto).map(sufVistaPD).concat(getReqs()).filter(function(r){ // V374: + pagos directos
+    if(!r.esPD&&!sufAplica(r,ccS)) return false;
     // V369 (CB.3): una ampliación pendiente aparece también en «Pendientes»
     if(es&&r.sufEstado!==es&&!(es==="PENDIENTE"&&r.ampPend)) return false;
     if(q&&((r.folio||"")+" "+(r.area||"")+" "+(r.solicitante||"")+" "+(r.solFolio||"")).toUpperCase().indexOf(q)<0) return false;
@@ -9229,7 +9290,7 @@ function rSuficiencia(){
       acc+="<button class='btn bp btm' onclick=\"sufOtorgar('"+r.id+"')\">✅ Hay suficiencia</button> "
          +"<button class='btn bd btm' onclick=\"sufNo('"+r.id+"')\">✖ No hay</button>";
     }
-    if(r.sufEstado==="SIN SUFICIENCIA"&&(SE.p.cmp||SE.p.lreq)){
+    if(r.sufEstado==="SIN SUFICIENCIA"&&(SE.p.cmp||(SE.p.lreq&&!r.esPD))){
       acc+="<button class='btn bw btm' onclick=\"sufCorr('"+r.id+"')\">✏️ Corregir y reenviar</button>";
     }
     if(r.sufEstado==="OTORGADA"&&r.sufPartida){
@@ -9255,7 +9316,8 @@ function rSuficiencia(){
     if(r.sufEstado==="OTORGADA"&&SE.p.adq&&!r.ordenGenerada&&(r.estado==="REQUISITADO"||r.estado==="EN ADQUISICION")){
       acc+="<button class='btn bp btm' onclick=\"irAAdqDesdeReqId('"+r.id+"')\">🛒 Crear OC</button>";
     }
-    acc+=" "+expBtnIr("req",r.id); // V329
+    if(r.esPD&&r.sufEstado==="OTORGADA"&&r.estado==="COMPLEMENTADO"&&SE.p.pag) acc+="<button class='btn bp btm' onclick=\"abrirOPDirecta('"+r.id+"')\">💳 Generar OP directa</button>"; // V374
+    acc+=" "+expBtnIr(r.esPD?"sol":"req",r.id); // V329
     return "<tr>"
       +"<td><b style='color:var(--vino);'>"+hiEsc(r.folio)+"</b><div style='font-size:10px;color:var(--text3);'>"+hiEsc(r.solFolio||"")+"</div></td>"
       +"<td style='font-size:11px;'>"+hiEsc(r.fecha||"")+"</td>"
@@ -9266,11 +9328,17 @@ function rSuficiencia(){
       +"<td style='text-align:right;font-weight:700;white-space:nowrap;'>"+mtoFmt(r.total)+"</td>"
       +"<td style='text-align:center;'><span class='sb "+cls+"' style='font-size:10px;'>"+r.sufEstado+"</span>"+det+"</td>"
       +"<td style='text-align:center;white-space:nowrap;'>"+(acc||"<span style='font-size:10px;color:var(--text3);'>—</span>")+"</td></tr>";
-  }).join(""):"<tr><td colspan='9' style='text-align:center;color:var(--text3);padding:24px;'>No hay requisiciones en este estado</td></tr>";
+  }).join(""):"<tr><td colspan='9' style='text-align:center;color:var(--text3);padding:24px;'>No hay requisiciones ni pagos directos en este estado</td></tr>";
 }
 function sufGuardar(reqs,r,accion,nota){
   (r.sufHist=r.sufHist||[]).push({fecha:new Date().toISOString(),usuario:SE.nombre,accion:accion,nota:nota||"",importe:r.total});
-  if(!setReqs(reqs)){toast("Error al guardar","err");return false;}
+  var ok;
+  if(r.esPD){ // V374: los datos regresan a la solicitud
+    var sols=getSols(), s=sols.filter(function(x){return x.id===r.id;})[0]; if(!s) return false;
+    Object.keys(r).forEach(function(k){ if(/^suf/.test(k)) s[k]=r[k]; });
+    ok=setSols(sols);
+  } else ok=setReqs(reqs);
+  if(!ok){toast("Error al guardar","err");return false;}
   uBadges(); rSuficiencia(); try{rAdqCrear();}catch(e){}
   return true;
 }
@@ -9297,7 +9365,7 @@ function sufOtorgar(id){
   // el cargo de su usuario (V316, decisión de Erendira). No se editan aquí.
   document.getElementById("suf-ok-dest").value=String(r.solicitante||"").toUpperCase();
   document.getElementById("suf-ok-cargo").value=sufCargoDe(r.solicitante)||"⚠️ Sin cargo en Configuración → Usuarios";
-  document.getElementById("suf-ok-contr").innerHTML=contrHTML(r.contratacion); // V317: solo lectura
+  document.getElementById("suf-ok-contr").innerHTML=r.esPD?"No aplica: el pago directo no lleva contratación.":contrHTML(r.contratacion); // V317: solo lectura
   sufOkPartida();
   om("m-suf-ok");
 }
@@ -9410,10 +9478,10 @@ function sufOkConfirmar(){
   var fecha=document.getElementById("suf-ok-fecha").value;
   var dest=String(r.solicitante||"").trim().toUpperCase();
   var cargo=sufCargoDe(r.solicitante);
-  if(!dest){toast("La requisición no tiene solicitante; corrígela antes de otorgar","err");return;}
+  if(!dest){toast((r.esPD?"La solicitud":"La requisición")+" no tiene solicitante; corrígela antes de otorgar","err");return;}
   if(!cargo){toast("El usuario "+dest+" no tiene cargo. Pide al Administrador que lo capture en Configuración → Usuarios y vuelve a intentar.","err");return;}
   if(!fecha){toast("Indica la fecha del oficio","err");return;}
-  if(r.fecha&&fecha<r.fecha){toast("La fecha del oficio no puede ser anterior a la requisición ("+r.fecha+")","err");return;}
+  if(r.fecha&&fecha<r.fecha){toast("La fecha del oficio no puede ser anterior a la "+(r.esPD?"solicitud":"requisición")+" ("+r.fecha+")","err");return;}
   var cap=p.capitulo||partCapitulo(p.clave);
   r.sufEstado="OTORGADA"; r.sufPor=SE.nombre; r.sufFecha=new Date().toISOString(); r.sufImporte=r.total; r.sufMotivo="";
   r.sufPartida=p.clave; r.sufPartidaNombre=p.nombre; r.sufCapitulo=cap; r.sufPartidaProvisional=!!p.provisional;
@@ -9422,7 +9490,8 @@ function sufOkConfirmar(){
     cm("m-suf-ok");
     toast("✅ Suficiencia otorgada a "+r.folio+" · partida "+p.clave,"ok");
     sufImprimirOficio(r.id);
-    if(SE.p.adq) mostrarSiguientePaso("🛒 Crear Orden de Compra para "+r.folio,function(){ irAAdqDesdeReqId(r.id); });
+    if(r.esPD){ if(SE.p.pag) mostrarSiguientePaso("💳 Generar Orden de Pago Directa para "+r.folio,function(){ abrirOPDirecta(r.id); }); }
+    else if(SE.p.adq) mostrarSiguientePaso("🛒 Crear Orden de Compra para "+r.folio,function(){ irAAdqDesdeReqId(r.id); });
   }
 }
 
@@ -9446,20 +9515,20 @@ function sufOficioHTML(r){
   var o=r.sufOficio||{}, ej=o.ejercicio||(r.fecha||"").slice(0,4)||EJERCICIO;
   var e=hiEsc;
   var objeto=String(r.descripcion||"").trim().toUpperCase().replace(/\.$/,"");
-  var partida=sufPartidaTxt(r);
+  var partida=sufPartidaTxt(r), pd=!!r.esPD; // V374: redacción para pago directo
   return sufOficioMarco("Oficio de Suficiencia "+r.folio,
     "<p class='der' style='margin-bottom:9pt;'>Tlacotalpan, Veracruz, a "+sufFechaTxt(o.fecha)+".</p>"
-    +"<p class='der b'>ASUNTO: Suficiencia presupuestal para la requisición "+e(r.folio)+"</p>"
+    +"<p class='der b'>ASUNTO: Suficiencia presupuestal para la "+(pd?"solicitud ":"requisición ")+e(r.folio)+"</p>"
     +"<div class='cuerpo'>"
     +"<p class='b'>"+e(o.destinatario||"")+"</p><p class='b'>"+e(o.cargo||"")+"</p><p class='b' style='margin-bottom:12pt;'>P R E S E N T E.</p>"
-    +"<p class='j'>En atención a su requisición de fecha "+sufFechaTxt(r.fecha)+", mediante la cual solicita "+(objeto?(r.esServicio||String(r.tipoBien||"").toUpperCase()==="SERVICIO"?"la contratación de ":"la adquisición de ")+e(objeto):"lo descrito en la misma")
+    +"<p class='j'>En atención a su "+(pd?"solicitud":"requisición")+" de fecha "+sufFechaTxt(r.fecha)+", mediante la cual solicita "+(objeto?(pd?"el pago por concepto de ":r.esServicio||String(r.tipoBien||"").toUpperCase()==="SERVICIO"?"la contratación de ":"la adquisición de ")+e(objeto):"lo descrito en la misma")
       +", "+SUF_FUNDAMENTO+", le informo que existe suficiencia presupuestal en los términos siguientes:</p>"
     +"<table><tr><th style='width:42%;'>Concepto</th><th>Dato</th></tr>"
       +"<tr><td>Partida presupuestal</td><td class='b'>"+partida+(r.sufPartidaProvisional?"<div class='prov'>Partida provisional — confirmar clave</div>":"")+"</td></tr>"
       +"<tr><td>Fuente de financiamiento</td><td class='b'>"+e(sufFuenteTxt(r.fondo,ej))+"</td></tr>"
-      +"<tr><td>Importe estimado (IVA incluido)</td><td class='b'>"+mtoFmt(r.sufInicial!=null?r.sufInicial:r.sufImporte!=null?r.sufImporte:r.total)+"</td></tr></table>"
-    +"<p class='j'>El importe señalado queda reservado en la partida para esta requisición y se registrará como comprometido al formalizarse el pedido o contrato correspondiente. La presente suficiencia es válida únicamente para el ejercicio fiscal "+ej+" y para el objeto señalado; no autoriza por sí misma el pago, ni la adquisición o contratación.</p>"
-    +"<p class='j'>Para el trámite de pago deberá integrarse al expediente: requisición, pedido o contrato firmado, CFDI validado ante el SAT, acta o vale de entrega-recepción con evidencia fotográfica, y opinión del cumplimiento de obligaciones fiscales vigente del proveedor a la fecha del pago.</p>"
+      +"<tr><td>"+(pd?"Importe":"Importe estimado (IVA incluido)")+"</td><td class='b'>"+mtoFmt(r.sufInicial!=null?r.sufInicial:r.sufImporte!=null?r.sufImporte:r.total)+"</td></tr></table>"
+    +"<p class='j'>El importe señalado queda reservado en la partida para esta "+(pd?"solicitud y se registrará como comprometido al emitirse la orden de pago correspondiente":"requisición y se registrará como comprometido al formalizarse el pedido o contrato correspondiente")+". La presente suficiencia es válida únicamente para el ejercicio fiscal "+ej+" y para el objeto señalado; no autoriza por sí misma el pago"+(pd?"":", ni la adquisición o contratación")+".</p>"
+    +"<p class='j'>Para el trámite de pago deberá integrarse al expediente: "+(pd?"solicitud autorizada, orden de pago firmada y la documentación comprobatoria que corresponda al tipo de gasto":"requisición, pedido o contrato firmado, CFDI validado ante el SAT, acta o vale de entrega-recepción con evidencia fotográfica, y opinión del cumplimiento de obligaciones fiscales vigente del proveedor a la fecha del pago")+".</p>"
     +sufOficioCierre()
     +"</div>");
 }
@@ -9500,7 +9569,7 @@ function sufOficioMarco(titulo,contenido){
 }
 function sufImprimirOficio(id){
   var r=sufBuscar(id).r;
-  if(!r||r.sufEstado!=="OTORGADA"||!r.sufPartida){toast("Esta requisición no tiene oficio de suficiencia","err");return;}
+  if(!r||r.sufEstado!=="OTORGADA"||!r.sufPartida){toast("Este documento no tiene oficio de suficiencia","err");return;}
   rqAbrirVentana(sufOficioHTML(r));
 }
 function sufNo(id){
@@ -9520,6 +9589,7 @@ function sufNoConfirmar(){
 }
 function sufCorr(id){
   var r=sufBuscar(id).r; if(!r) return;
+  if(r.esPD){ abrirComp(id); return; } // V374: fuente, programa e importe se corrigen en la clasificación
   SUF_SEL=id;
   document.getElementById("suf-corr-info").innerHTML="<b>"+hiEsc(r.folio)+"</b> · "+mtoFmt(r.total)+"<br><span style='color:#991b1b;'>Motivo de Tesorería: "+hiEsc(r.sufMotivo||"—")+"</span>";
   var fondos=compFiltrarEjercicio(getFondos().filter(function(f){return f.activo!==false;}).map(function(f){return f.nombre;}),r.fondo);
@@ -17862,18 +17932,20 @@ function abrirOPDirecta(solId){
   var sols=getSols(),s=null;
   for(var i=0;i<sols.length;i++){if(sols[i].id===solId){s=sols[i];break;}}
   if(!s){toast("Solicitud no encontrada","err");return;}
-  // Si ya tiene OP directa, avisar
-  var yaOP=getPagos().filter(function(p){return p.solId===solId&&p.esPagoDirecto;})[0];
+  if(!sufPermitePD(s)){toast("La solicitud "+s.folio+" todavía no tiene Suficiencia Presupuestal ("+s.sufEstado+")","err");return;} // V374 (PD.1)
+  // Si ya tiene OP directa, avisar (V374: las canceladas no cuentan)
+  var yaOP=getPagosVig().filter(function(p){return p.solId===solId&&p.esPagoDirecto;})[0];
   if(yaOP){toast("Esta solicitud ya tiene su OP directa: "+yaOP.folio,"err");return;}
   _opdSolId=solId;
   document.getElementById("opd-info").innerHTML=
     "<div style='background:#fdf2f4;border-left:3px solid var(--vino);border-radius:6px;padding:8px 12px;font-size:12px;'>"
     +"<b>"+s.folio+"</b> · "+s.registrador+" · "+s.area
-    +"<br><span style='color:var(--text2);'>"+s.descripcion+"</span></div>";
+    +"<br><span style='color:var(--text2);'>"+s.descripcion+"</span>"
+    +(sufEsDirecto(s)?"<br>💰 Suficiencia: <b>"+fmt(s.sufImporte)+"</b> · Partida "+hiEsc(s.sufPartida||""):"")+"</div>"; // V374
   document.getElementById("opd-fecha").value=new Date().toISOString().slice(0,10);
   document.getElementById("opd-forma").value="TRANSFERENCIA";
   document.getElementById("opd-benef").value=(s.beneficiario||s.registrador||"").toUpperCase();
-  document.getElementById("opd-monto").value="";
+  document.getElementById("opd-monto").value=sufEsDirecto(s)?s.sufImporte:""; // V374
   document.getElementById("opd-concepto").value=(s.descripcion||"").toUpperCase();
   // Sección de informe de gastos solo para viáticos
   var esVia=(s.tipoCajaChica==="VIATICOS"||s.tipo==="VIÁTICOS"||s.tipo==="VIATICOS");
@@ -17933,6 +18005,9 @@ function opdGuardar(){
   var monto=Math.round((parseFloat(document.getElementById("opd-monto").value)||0)*100)/100;
   var concepto=(document.getElementById("opd-concepto").value||"").trim().toUpperCase();
   if(!fecha||!benef||!concepto||monto<=0){toast("Completa fecha, beneficiario, monto y concepto","err");return;}
+  // V374 (PD.1): sin suficiencia otorgada, o por más de lo otorgado, no se emite
+  if(!sufPermitePD(s)){toast("La solicitud "+s.folio+" todavía no tiene Suficiencia Presupuestal","err");return;}
+  if(sufEsDirecto(s)&&monto>(Number(s.sufImporte)||0)+0.009){toast("El pago de "+fmt(monto)+" rebasa la suficiencia otorgada ("+fmt(s.sufImporte)+"). Corrige el importe en la Clasificación para pedirla de nuevo.","err");return;}
   var informe=opdLeerInforme();
   var viaticos=null;
   if(informe.length){
