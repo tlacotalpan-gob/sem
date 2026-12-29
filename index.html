@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Sistema de Egresos — versión V374  ·  28 de diciembre de 2026
+  Sistema de Egresos — versión V375  ·  28 de diciembre de 2026
   Cambios respecto a V300:
     V301 · errores de Supabase visibles (avisoSupabase) · Fondos de solo lectura
     V302 · catálogos leídos desde Supabase, ya no escritos en este archivo
@@ -182,13 +182,19 @@
     V374 · PD.1 (5C-B): los pagos directos pasan por Suficiencia: el importe se captura en la Clasificación, Tesorería asigna la
            partida y genera el oficio, y sin suficiencia (o por más de lo otorgado) no se emite la orden de pago directa. Los
            clasificados antes no la exigen. Al cancelar una orden de pago directa ya se puede generar otra.
+    V375 · Los 20 formatos impresos estrenan el diseño que eligió Erendira (A legible, B membretada, C compacta, H horizontal).
+           Líneas de un solo grosor; datos sobre línea, listas en tabla y recuadro solo para importes, fotos y avisos; los documentos anteriores se citan siempre como «REFERENCIA: SOL · REQ · OC · VE»;
+           la evidencia de caja chica lleva firmas; el mantenimiento pide e imprime la fecha en que se hizo el servicio.
+           Materiales = vale de entrega; servicios = acta de entrega-recepción. Catálogo con las 136 partidas de egresos 2026.
+           La solicitud se imprime como oficio en hoja membretada. Formatos: ya no se parten palabras, folios ni importes; informe
+           de viáticos con encabezado oficial. Perfil TESORERO: suficiencia, pagos, reposiciones de caja chica y consulta.
 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js" async></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sistema de Egresos V374 - H. Ayuntamiento de Tlacotalpan</title>
+<title>Sistema de Egresos V375 - H. Ayuntamiento de Tlacotalpan</title>
 <style>
 /* ─── TOKENS ──────────────────────────────────────────────── */
 :root{
@@ -1441,8 +1447,8 @@ tr:last-child td{border-bottom:none;}
   <div class="mf" style="margin-top:16px;">
     <button class="btn bo" onclick="cm('m-comp-rec')">Cancelar</button>
     <button class="btn bp" onclick="compGuardarRecepcion('solo')">💾 Guardar</button>
-    <button class="btn bgold" onclick="compGuardarRecepcion('vale')">📦 Vale de Entrega</button>
-    <button class="btn bgold" onclick="compGuardarRecepcion('acta')">📋 Acta de Recepción</button>
+    <button class="btn bgold" id="comp-rec-b-vale" onclick="compGuardarRecepcion('vale')">📦 Vale de Entrega</button>
+    <button class="btn bgold" id="comp-rec-b-acta" onclick="compGuardarRecepcion('acta')">📋 Acta de Entrega</button>
   </div>
 </div></div>
 
@@ -1857,7 +1863,7 @@ tr:last-child td{border-bottom:none;}
           <option value="req">Requisición (REQ)</option>
           <option value="oc">Orden de Compra (OC)</option>
           <option value="ve">Vale de Entrega (VE)</option>
-          <option value="ar">Acta de Recepción (AR)</option>
+          <option value="ar">Acta de Entrega (AR)</option>
           <option value="cc">Recibo Caja Chica (CC)</option>
         </select>
       </div>
@@ -3403,7 +3409,7 @@ tr:last-child td{border-bottom:none;}
   <input type="hidden" id="mtto-ed-solid">
   <div class="fg">
     <div class="fi"><label>Folio Solicitud</label><input type="text" id="mtto-ed-folio" readonly style="background:#f5f5f5;font-weight:700;"></div>
-    <div class="fi"><label>Fecha</label><input type="date" id="mtto-ed-fecha"></div>
+    <div class="fi"><label>Fecha del servicio</label><input type="date" id="mtto-ed-fecha"></div>
     <div class="fi"><label>Vehículo</label><input type="text" id="mtto-ed-vehiculo" readonly style="background:#f5f5f5;"></div>
     <div class="fi"><label>Placa</label><input type="text" id="mtto-ed-placa" readonly style="background:#f5f5f5;"></div>
     <div class="fi"><label>Área</label><input type="text" id="mtto-ed-area" readonly style="background:#f5f5f5;"></div>
@@ -4642,6 +4648,8 @@ async function pullCatalogos(){
         return {clave:r.clave, nombre:r.nombre, capitulo:r.capitulo, provisional:!!r.provisional, activo:r.activo!==false};
       }));
       n.partidas=pt.data.length;
+      var lisP=getPartidas(), cambP=partCompletar(lisP); // V375
+      if(cambP.length){ setPartidas(lisP); await subirPartidas(cambP); }
     }
     else if(pt.data){ await subirPartidas(getPartidas()); }
   }catch(e){ avisoSupabase('catálogo partidas', e.message); }
@@ -4765,8 +4773,9 @@ var PM = {
   // histimp=Importador de gastos históricos (V213)
   SOLICITANTE:               {sol:true,  vis:true,  apr:false, hist:false, req:false, lreq:false, adq:false, cmp:false, comp:true,  rec:false, pag:false, cc:false,  cfg:false, parque:false, histimp:false},
   "AUXILIAR ADMINISTRATIVO": {sol:true,  vis:true,  apr:false, hist:true,  req:true,  lreq:true,  adq:true,  cmp:true,  comp:true,  rec:true,  pag:true,  cc:true,   cfg:false, parque:true,  histimp:true, sufv:true, ccrep:true},
-  // V314: TESORERO = lo mismo que el auxiliar + dar la Suficiencia Presupuestal (suf)
-  TESORERO:                  {sol:true,  vis:true,  apr:false, hist:true,  req:true,  lreq:true,  adq:true,  cmp:true,  comp:true,  rec:true,  pag:true,  cc:true,   cfg:false, parque:true,  histimp:true, sufv:true, suf:true, ccrep:true},
+  // V375 (OM.4): TESORERO = suficiencia, pagos, reposiciones de caja chica y consulta; clasificar, requisiciones,
+  // órdenes de compra, recepción y vales los hacen los auxiliares (separación de funciones)
+  TESORERO:                  {sol:true,  vis:true,  apr:false, hist:true,  req:false, lreq:false, adq:false, cmp:false, comp:false,  rec:false, pag:true,  cc:false,  cfg:false, parque:false, histimp:false, sufv:true, suf:true, ccrep:true},
   AUTORIZADOR:              {sol:true,  vis:true,  apr:true,  hist:true,  req:false, lreq:false, adq:false, cmp:false, comp:true,  rec:false, pag:false, cc:false,  cfg:false, parque:false, histimp:false},
   "PARQUE VEHICULAR":        {sol:true,  vis:true,  apr:false, hist:false, req:false, lreq:false, adq:false, cmp:false, comp:true,  rec:false, pag:false, cc:false,  cfg:false, parque:true,  histimp:false},
   ADMINISTRADOR:             {sol:true,  vis:true,  apr:true,  hist:true,  req:true,  lreq:true,  adq:true,  cmp:true,  comp:true,  rec:true,  pag:true,  cc:true,   cfg:true,  parque:true,  histimp:true, sufv:true, suf:true, ccrep:true},
@@ -5263,7 +5272,7 @@ function expImpParte(titulo,html){
   var qr=(html.match(/new QRCode\(document\.getElementById\('qr'\),\{text:("(?:[^"\\]|\\.)*")/)||[])[1];
   [].forEach.call(p.querySelectorAll("script"),function(x){x.remove();});
   return {titulo:titulo, css:css, links:links, body:p.body?p.body.innerHTML:"", bst:p.body?(p.body.getAttribute("style")||"").replace(/"/g,"&quot;"):"", bcl:p.body?(p.body.getAttribute("class")||"").replace(/"/g,"&quot;"):"",
-    qr:qr?JSON.parse(qr):"", pad:pad};
+    qr:qr?JSON.parse(qr):"", pad:pad, hor:!!(p.body&&p.body.classList.contains("of-hor"))}; // V375: hoja horizontal
 }
 function expImpImprimir(){
   var sel=[].map.call(document.querySelectorAll(".ei-chk:checked"),function(c){return _expImp.lista[+c.value];}).filter(Boolean);
@@ -5279,8 +5288,9 @@ function expImpImprimir(){
   var datos=JSON.stringify(partes).replace(/</g,"\\u003c");
   var html="<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Expediente "+hiEsc(s.folio)+" · "+partes.length+" documento(s)</title>"
     +"<style>@page{size:letter;margin:0;}html,body{margin:0;padding:0;}"
+    +"@page hor{size:letter landscape;margin:0;}.doc.hor{page:hor;}"
     +".doc{break-after:page;page-break-after:always;}.doc:last-child{break-after:auto;page-break-after:auto;}"
-    +"@media screen{body{background:#e5e7eb;font-family:Arial,sans-serif;}.doc{background:#fff;width:216mm;min-height:279mm;margin:14px auto;box-shadow:0 1px 6px rgba(0,0,0,.25);}"
+    +"@media screen{body{background:#e5e7eb;font-family:Arial,sans-serif;}.doc{background:#fff;width:216mm;min-height:279mm;margin:14px auto;box-shadow:0 1px 6px rgba(0,0,0,.25);}.doc.hor{width:279mm;min-height:216mm;}"
     +".barra{position:sticky;top:0;z-index:5;background:#6B0F1A;color:#fff;padding:10px 16px;font-size:13px;display:flex;justify-content:space-between;align-items:center;}"
     +".barra button{background:#fff;color:#6B0F1A;border:0;border-radius:6px;padding:6px 14px;font-weight:700;cursor:pointer;}}"
     +"@media print{.barra{display:none;}}</style>"
@@ -5288,7 +5298,7 @@ function expImpImprimir(){
     +"<div class='barra'><span>📁 Expediente <b>"+hiEsc(s.folio)+"</b> · "+partes.length+" documento(s)</span><button onclick='window.print()'>🖨️ Imprimir</button></div>"
     +"<div id='docs'></div>"
     +"<script>(function(){var P="+datos+";var c=document.getElementById('docs');"
-    +"P.forEach(function(d){var h=document.createElement('div');h.className='doc';h.title=d.titulo;c.appendChild(h);"
+    +"P.forEach(function(d){var h=document.createElement('div');h.className='doc'+(d.hor?' hor':'');h.title=d.titulo;c.appendChild(h);"
     +"var r=h.attachShadow({mode:'open'});"
     +"r.innerHTML=d.links+'<style>'+d.css+'</style><div class=\"doc-body '+d.bcl+'\" style=\"'+d.bst+(d.pad?';padding:'+d.pad:'')+'\">'+d.body+'</div>';"
     +"if(d.qr){try{new QRCode(r.getElementById('qr'),{text:d.qr,width:110,height:110,correctLevel:QRCode.CorrectLevel.M});}catch(e){}}});"
@@ -5377,6 +5387,7 @@ function expChecklist(s,dx){
   var ccFac=dx.cc.some(function(g){return (g.facturas||[]).length||g.xml||(g.desglose||[]).some(function(d){return d.uuid||d.xml;});});
   var actas=[], vales=[];
   dx.comps.forEach(function(c){ var o=dx.ords.filter(function(x){return x.id===c.ordId;})[0]; if(compActaEsServicio(c,o)) actas.push(c.folioActa||c.folio||""); else vales.push(c.folioVale||c.folio||""); });
+  var base0=dx.ords[0]||dx.reqs[0], servX=!!base0&&compActaEsServicio({},base0), matX=!!base0&&!servX; // V375
   var compIds=dx.comps.map(function(c){return c.id;});
   var nFotos=dx.ords.reduce(function(t,o){return t+(o.fotos||[]).length;},0)+dx.comps.reduce(function(t,c){return t+(c.fotos||[]).length;},0)+dx.cc.reduce(function(t,g){return t+(g.fotos||[]).length;},0);
   var bits=compIds.length?getBitacoras().filter(function(b){return compIds.indexOf(b.compId)>=0;}).length:0;
@@ -5392,11 +5403,11 @@ function expChecklist(s,dx){
         return dx.reqs.some(function(r){return r.sufEstado==="OTORGADA";})?{e:"gen",d:"Partida "+(r0.sufPartida||"—")}:{e:"falta"};
       case "oc": return dx.ords.length?{e:"gen",d:folios(dx.ords)}:(conReq?{e:"falta"}:{e:"na",d:"Esta ruta no lleva orden de compra"});
       case "vale": if(vales.length) return {e:"gen",d:vales.join(", ")};
-        if(alterna&&actas.length) return {e:"na",d:"Se recibió con acta"};
-        return conReq?{e:"falta",d:alterna?"Basta el vale o el acta":""}:{e:"na",d:"Esta ruta no lleva recepción"};
+        if(actas.length||(alterna&&servX)) return {e:"na",d:"Es un servicio: lleva acta de entrega"}; // V375
+        return conReq?{e:"falta"}:{e:"na",d:"Esta ruta no lleva recepción"};
       case "acta": if(actas.length) return {e:"gen",d:actas.join(", ")};
-        if(alterna&&vales.length) return {e:"na",d:"Se recibió con vale"};
-        return conReq?{e:"falta",d:alterna?"Basta el vale o el acta":""}:{e:"na",d:"Esta ruta no lleva recepción"};
+        if(vales.length||(alterna&&matX)) return {e:"na",d:"Son materiales: llevan vale de entrega"};
+        return conReq?{e:"falta"}:{e:"na",d:"Esta ruta no lleva recepción"};
       case "resguardo": { // V361: se genera con la recepción; lo firma el titular del área
         var rbs=dx.comps.filter(function(c){ var o=dx.ords.filter(function(x){return x.id===c.ordId;})[0]; return resgBienes(c.productosRecibidos||c.productos,ej).length&&!compActaEsServicio(c,o); });
         if(rbs.length) return {e:"gen",d:rbs.map(resgFolio).join(", ")+" · 🖨️ en la recepción, firmado por el titular del área"};
@@ -5735,7 +5746,7 @@ function expArmar(s){
             b:(verSensible()?expBoton("🖨️ "+(serv?"Acta":"Vale"),function(){rqAbrirVentana(serv?compBuildActa(c,o):compBuildVale(c,o));}):"")
               +(!serv&&resgDeRecepcion(c,o).length?expBoton("🖨️ Resguardo de bienes muebles",function(){rqAbrirVentana(compBuildResguardo(c,o));}):"")}); // V361
         });
-        if(!cxs.length){ E({t:"Recepción (vale o acta)",pend:true,m:o.pagada?"Pagada por anticipado; falta registrar la entrega":""}); if(p("rec")) pend.push(expP(2,"📦 Registrar recepción",function(){irARecepcionDesdeOC(o.id);})); }
+        if(!cxs.length){ E({t:compActaEsServicio({},o)?"Recepción (acta de entrega)":"Recepción (vale de entrega)",pend:true,m:o.pagada?"Pagada por anticipado; falta registrar la entrega":""}); if(p("rec")) pend.push(expP(2,"📦 Registrar recepción",function(){irARecepcionDesdeOC(o.id);})); }
         // Facturas
         var facs=pagFacturasDe(o);
         facs.forEach(function(fc,ix){
@@ -5848,14 +5859,15 @@ function rReportes(){
   } else if(tipo==="ve"||tipo==="ar"){
     data=getComps().filter(function(c){
       if(!c.ordFolio) return false;
-      var folioBusc=tipo==="ve"?(c.folioVale||""):(c.folioActa||"");
+      var folioBusc=tipo==="ve"?(recFV(c)||""):(recFA(c)||"");
+      if(!folioBusc) return false; // V375
       if(de&&(c.fechaRecepcion||"")<de) return false;
       if(ha&&(c.fechaRecepcion||"")>ha) return false;
       if(q&&folioBusc.indexOf(q)<0&&(c.area||"").indexOf(q)<0&&(c.proveedor||"").toUpperCase().indexOf(q)<0) return false;
       return true;
     }).map(function(c){return{
       id:c.id,
-      folio:tipo==="ve"?c.folioVale:c.folioActa,
+      folio:tipo==="ve"?recFV(c):recFA(c),
       fecha:c.fechaRecepcion,area:c.area,quien:c.proveedor,
       estado:"RECIBIDO",tipo:tipo,_compId:c.id,_ordId:c.ordId,fondo:_fOC[c.ordId]||""
     };});
@@ -5974,17 +5986,8 @@ function ccBuildReporteFotos(gasto){
       +(src?"<img src='"+src+"'>":"<span class='ef-vacio'>( ESPACIO PARA FOTOGRAFÍA )</span>")
       +"</div>";
   };
-  var datosHtml=""
-    +"<table class='of-tabla' style='margin-bottom:10px;font-size:9.5px;'><tbody>"
-    +"<tr><td style='font-weight:700;background:#f9fafb;width:120px;'>FECHA</td>"
-    +"<td style='text-align:center;width:110px;'>"+(gasto.fecha||"")+"</td>"
-    +"<td style='font-weight:700;background:#f9fafb;width:60px;'>AREA</td>"
-    +"<td>"+(gasto.area||"")+"</td></tr>"
-    +"<tr><td style='font-weight:700;background:#f9fafb;'>SOLICITANTE</td>"
-    +"<td colspan='3'>"+(gasto.solicitante||"")+"</td></tr>"
-    +"<tr><td style='font-weight:700;background:#f9fafb;'>DESCRIPCIÓN</td>"
-    +"<td colspan='3'>"+((gasto.descripcion||"").toUpperCase()||"&nbsp;")+"</td></tr>"
-    +"</tbody></table>";
+  var datosHtml=ofDatos([["FECHA",gasto.fecha,"ÁREA",gasto.area],["SOLICITANTE",gasto.solicitante],["DESCRIPCIÓN",(gasto.descripcion||"").toUpperCase()],["REFERENCIA",ofRefs({sol:gasto.solFolio,doc:gasto.folio})]]);
+
   var pares=[];
   if(fotos.length){for(var i=0;i<fotos.length;i+=2)pares.push([fotos[i],fotos[i+1]||null]);}
   else pares.push([null,null]);
@@ -5992,11 +5995,12 @@ function ccBuildReporteFotos(gasto){
     var esPrimera=pIdx===0,esUltima=pIdx===pares.length-1;
     return "<div style='"+(esUltima?"":"page-break-after:always;")+"'>"
       +(esPrimera
-        ?ofHdr("EVIDENCIA FOTOGRAFICA")+datosHtml
+        ?ofHdr("EVIDENCIA FOTOGRÁFICA — CAJA CHICA")+datosHtml
         :"<div style='display:flex;justify-content:flex-end;border-bottom:1.5px solid #111;padding-bottom:6px;margin-bottom:10px;font-size:10px;font-weight:700;'>"
           +"<span>Hoja "+(pIdx+1)+" de "+pares.length+"</span></div>")
       +cajaFoto(par[0])
       +cajaFoto(par[1])
+      +(esUltima&&firAplica(gasto.fecha)?ofFlblControl()+firBloque("EVIDENCIA",gasto.fecha,{director:gasto.solicitante,area:gasto.area}):"") // V375: con firmas, como la de compras
       +"</div>";
   }).join("");
   var extras=ofCSS()
@@ -6006,11 +6010,11 @@ function ccBuildReporteFotos(gasto){
     +".ef-caja img{max-width:100%;max-height:100%;object-fit:contain;display:block;}"
     +".ef-vacio{font-size:9px;color:#9ca3af;}"
     +"@media print{div[style*='page-break-after:always']{page-break-after:always;}}";
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Evidencia Fotográfica "+gasto.folio+"</title>"
+  return ofDiseno("C","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Evidencia Fotográfica "+gasto.folio+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
     +paginas
     +ofFolioPie(folioDoc)
-    +"</body></html>";
+    +"</body></html>");
 }
 
 function repMostrarPanel(id, tipo, compId, ordId){
@@ -6124,6 +6128,11 @@ function repMostrarPanel(id, tipo, compId, ordId){
     +"</div>";
   }
 
+  // V375: renglón del vale (materiales) o del acta (servicios) en la línea de tiempo
+  function tlRec(c,ord){
+    var serv=compActaEsServicio(c||{},ord), fol=c?(serv?c.folioActa:c.folioVale)||c.folio||"—":"—";
+    return tlItem(serv?"📄":"📦",serv?"Acta de Entrega":"Vale de Entrega",fol,!!c,c?(serv?"ar":"ve"):"",c?c.id:"",true);
+  }
   function tlGroup(label, items){
     return "<div class='rep-tl-group'>"
       +"<div class='rep-tl-group-label'>"+label+"</div>"
@@ -6190,14 +6199,12 @@ function repMostrarPanel(id, tipo, compId, ordId){
     compsDeOC.forEach(function(c, idx){
       var g4=[];
       var label = (compsDeOC.length>1 ? "04 — Entrega #"+(idx+1) : "04 — Entrega de Mercancía")+sufExp1;
-      g4.push(tlItem("📦","Vale de Entrega",c.folioVale,true,"ve",c.id,false));
-      g4.push(tlItem("📄","Acta de Recepción",c.folioActa,true,"ar",c.id,true));
+      g4.push(tlRec(c,ord));
       grupos.push(tlGroup(label,g4));
     });
   } else if(ord){
     var g4b=[];
-    g4b.push(tlItem("📦","Vale de Entrega","—",false,"","",false));
-    g4b.push(tlItem("📄","Acta de Recepción","—",false,"","",true));
+    g4b.push(tlRec(null,ord));
     grupos.push(tlGroup("04 — Entrega de Mercancía"+sufExp1,g4b));
   }
 
@@ -6239,13 +6246,11 @@ function repMostrarPanel(id, tipo, compId, ordId){
       if(compsX.length){
         compsX.forEach(function(c,idx2){
           grupos.push(tlGroup((compsX.length>1?"04 — Entrega #"+(idx2+1):"04 — Entrega de Mercancía")+suf,
-            [tlItem("📦","Vale de Entrega",c.folioVale,true,"ve",c.id,false),
-             tlItem("📄","Acta de Recepción",c.folioActa,true,"ar",c.id,true)]));
+            [tlRec(c,ordX)]));
         });
       } else {
         grupos.push(tlGroup("04 — Entrega de Mercancía"+suf,
-          [tlItem("📦","Vale de Entrega","—",false,"","",false),
-           tlItem("📄","Acta de Recepción","—",false,"","",true)]));
+          [tlRec(null,ordX)]));
       }
       var tieneFacX=!!(ordX.factura), tieneFotoX=!!(ordX.fotos&&ordX.fotos.length), tieneOtrosX=!!(ordX.otrosDocs&&ordX.otrosDocs.length);
       var compRefX=compsX[0];
@@ -7854,96 +7859,34 @@ function imprimirSol(id){
   rqAbrirVentana(buildSolicitudOficio(s));
 }
 
+// V375: la solicitud es un oficio en la hoja membretada, con la misma
+// presentación que el Oficio de Suficiencia Presupuestal (sufOficioMarco)
 function buildSolicitudOficio(s){
-  var meses=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
-  var fechaObj=new Date(s.fecha+"T12:00:00");
-  var fechaDoc=fechaObj.getDate()+" de "+meses[fechaObj.getMonth()]+" de "+fechaObj.getFullYear();
-  var hoy=new Date();
-  var fechaGen=hoy.getDate()+" de "+meses[hoy.getMonth()]+" de "+hoy.getFullYear();
-  var logo=getLogo();
-  var benef=s.beneficiario?"<br>En beneficio de: <strong>"+s.beneficiario+"</strong>":"";
-  var css="*{box-sizing:border-box;margin:0;padding:0;}"
-    +"body{font-family:Arial,sans-serif;font-size:12px;color:#1f2937;padding:40px 60px;max-width:800px;margin:0 auto;line-height:1.8;}"
-    +ofCSS()
-    +".hdr{display:flex;align-items:center;gap:20px;border-bottom:3px solid #6B0F1A;padding-bottom:14px;margin-bottom:24px;}"
-    +".hdr-logo{width:80px;min-width:80px;flex-shrink:0;display:flex;align-items:center;justify-content:center;}"
-    +".hdr-logo img{width:100%;height:auto;object-fit:contain;}"
-    +".hdr-mid{flex:1;min-width:0;}"
-    +".hdr-mid h1{font-size:13px;font-weight:700;color:#6B0F1A;text-transform:uppercase;line-height:1.4;}"
-    +".doc-titulo-banda{border-bottom:3px solid #6B0F1A;padding:10px 0 8px;margin:0 0 14px 0;display:flex;align-items:baseline;gap:14px;}"
-    +".doc-titulo-banda h2{font-size:22px;font-weight:800;color:#6B0F1A;margin:0;text-transform:uppercase;letter-spacing:1.5px;line-height:1;}"
-    +".doc-titulo-banda span{font-size:10px;color:#9e98aa;font-weight:400;letter-spacing:0;}"
-    +".hdr-mid p{font-size:10px;color:#6b7280;margin-top:3px;}"
-    +".folio{text-align:right;font-size:11px;color:#6b7280;margin-bottom:20px;}"
-    +".folio strong{color:#6B0F1A;font-size:14px;}"
-    +".lugar-fecha{margin-bottom:20px;}"
-    +".destinatario{margin-bottom:24px;}"
-    +".destinatario p{margin:1px 0;}"
-    +".destinatario .cargo{font-size:11px;color:#6b7280;}"
-    +".asunto{margin-bottom:20px;font-weight:700;text-transform:uppercase;font-size:11px;}"
-    +".asunto span{font-weight:400;text-transform:none;font-size:12px;}"
-    +".cuerpo{text-align:justify;margin-bottom:16px;}"
-    +".firma-sec{margin-top:60px;}"
-    +".firma-linea{border-top:1px solid #374151;width:220px;margin-bottom:4px;}"
-    +".firma-nom{font-size:11px;font-weight:700;text-transform:uppercase;}"
-    +".firma-cargo{font-size:10px;color:#6b7280;}"
-    +".pie{margin-top:30px;font-size:9px;color:#9ca3af;border-top:1px solid #e5e7eb;padding-top:8px;text-align:center;}"
-    +"@media print{body{padding:20px 40px;}}";
+  var e=hiEsc, vs=(s.vehiculos&&s.vehiculos.length)?s.vehiculos:(s.vehiculo?[s.vehiculo]:[]);
+  var fila=function(k,v){ return "<tr><td style='width:30%;'>"+k+"</td><td class='b'>"+v+"</td></tr>"; };
+  return sufOficioMarco("Solicitud "+s.folio,
+    (vs.length>3?"<style>body{font-size:10pt;}.cuerpo{margin-top:1.3cm;}td,th{padding:2pt 6pt;}</style>":"")
+    +"<p class='der' style='margin-bottom:9pt;'>Tlacotalpan, Veracruz, a "+sufFechaTxt(s.fecha)+".</p>"
+    +"<p class='der b'>SOLICITUD: "+e(s.folio)+"</p>"
+    +"<p class='der b'>ASUNTO: Solicitud de gasto</p>"
+    +"<div class='cuerpo'>"
+    +"<p class='b'>"+e(firP("presidente",s.fecha).nombre)+"</p><p class='b'>PRESIDENTE MUNICIPAL</p><p class='b' style='margin-bottom:9pt;'>P R E S E N T E.</p>"
+    +"<p style='margin-bottom:12pt;'><b>At’n.:</b> "+e(firP("tesorera",s.fecha).nombre)+", Tesorera Municipal</p>"
+    +"<p class='j'>Por medio del presente, quien suscribe, <b>"+e(s.registrador)+"</b>, adscrito al área de <b>"+e(s.area)+"</b>, solicita de la manera más atenta se sirva autorizar la erogación de recursos correspondiente al concepto que a continuación se describe:</p>"
+    +"<table><tr><th>Concepto</th><th>Dato</th></tr>"
+      +fila("Tipo de gasto",e(s.tipo))
+      +fila("Descripción",e(s.descripcion).replace(/\n/g,"<br>"))
+      +(s.beneficiario?fila("En beneficio de",e(s.beneficiario)):"")+"</table>"
+    +(vs.length?"<p class='b' style='margin-bottom:3pt;'>Vehículo(s) objeto del mantenimiento:</p>"
+      +"<table><tr><th>No. Eco</th><th>Descripción</th><th>Placa</th><th>Área</th></tr>"
+      +vs.map(function(v){ return "<tr><td class='c b'>"+e(v.eco)+"</td><td>"+e(v.desc)+"</td><td class='c'>"+e(v.placa||"S/P")+"</td><td>"+e(v.area)+"</td></tr>"; }).join("")+"</table>":"")
+    +"<p class='j'>Lo anterior en apego a las disposiciones presupuestales vigentes y en beneficio de la población del municipio de Tlacotalpan, Veracruz.</p>"
+    +"<p class='j'>Sin otro particular, quedo en espera de su favorable respuesta y aprovecho la oportunidad para enviarle un cordial saludo.</p>"
+    +"<p class='c b' style='margin-top:12pt;'>A T E N T A M E N T E</p>"
+    +"<p class='c' style='margin-top:28pt;'>_______________________________________</p>"
+    +"<p class='c b'>"+e(s.registrador)+"</p><p class='c b'>"+e(cargoFirma(s.registrador,s.area))+"</p>"
+    +"</div>");
 
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Solicitud "+s.folio+"</title>"
-    +"<style>"+css+"</style></head><body>"
-    +ofHdr("HOJA DE SOLICITUD")
-    +"<div class='lugar-fecha'>Tlacotalpan, Ver., a "+fechaDoc+"</div>"
-    +"<div class='destinatario'>"
-    +"<p><strong>"+firP("presidente",s.fecha).nombre+"</strong></p>"
-    +"<p class='cargo'>Presidente Municipal</p>"
-    +"<p class='cargo'>H. Ayuntamiento de Tlacotalpan, Ver.</p>"
-    +"<br>"
-    +"<p><strong>Atención:</strong> "+firP("tesorera",s.fecha).nombre+"</p>"
-    +"<p class='cargo'>Tesorera Municipal</p>"
-    +"<p><strong>PRESENTE</strong></p>"
-    +"</div>"
-    +"<div class='asunto'>Asunto: <span>Solicitud de gasto — "+s.tipo+"</span></div>"
-    +"<p class='cuerpo'>Por medio del presente, y con el debido respeto que usted se merece, el que suscribe "
-    +"<strong>"+s.registrador+"</strong>, adscrito al área de <strong>"+s.area+"</strong>, "
-    +"me permito dirigirme a usted para solicitarle de la manera más atenta, "
-    +"se sirva autorizar la erogación de recursos correspondiente al concepto que a continuación se describe:</p>"
-    +"<p class='cuerpo'><strong>Concepto:</strong> "+s.tipo+"<br>"
-    +"<strong>Descripción:</strong> "+s.descripcion+""
-    +benef+"<br>"
-    +(function(){
-      var vs=(s.vehiculos&&s.vehiculos.length)?s.vehiculos:(s.vehiculo?[s.vehiculo]:[]);
-      if(!vs.length) return "";
-      return "<div style='margin:10px 0;'>"
-        +"<div style='font-size:11px;font-weight:700;margin-bottom:4px;'>Vehículo(s) objeto del mantenimiento:</div>"
-        +"<table style='width:100%;border-collapse:collapse;font-size:10px;'>"
-        +"<thead><tr>"
-        +"<th style='background:#f3f4f6;color:#111;border-bottom:1px solid #374151;padding:4px 8px;text-align:center;'>No. Eco</th>"
-        +"<th style='background:#f3f4f6;color:#111;border-bottom:1px solid #374151;padding:4px 8px;text-align:left;'>Descripción</th>"
-        +"<th style='background:#f3f4f6;color:#111;border-bottom:1px solid #374151;padding:4px 8px;text-align:center;'>Placa</th>"
-        +"<th style='background:#f3f4f6;color:#111;border-bottom:1px solid #374151;padding:4px 8px;text-align:left;'>Área</th>"
-        +"</tr></thead><tbody>"
-        +vs.map(function(v){
-          return "<tr>"
-            +"<td style='padding:4px 8px;border-bottom:1px solid #e5e7eb;text-align:center;font-weight:700;'>"+v.eco+"</td>"
-            +"<td style='padding:4px 8px;border-bottom:1px solid #e5e7eb;'>"+v.desc+"</td>"
-            +"<td style='padding:4px 8px;border-bottom:1px solid #e5e7eb;text-align:center;'>"+(v.placa||"S/P")+"</td>"
-            +"<td style='padding:4px 8px;border-bottom:1px solid #e5e7eb;'>"+v.area+"</td>"
-            +"</tr>";
-        }).join("")
-        +"</tbody></table></div>";
-    })()
-    +"<p class='cuerpo'>Lo anterior en apego a las disposiciones presupuestales vigentes y en beneficio de la población "
-    +"del municipio de Tlacotalpan, Veracruz.</p>"
-    +"<p class='cuerpo'>Sin más por el momento, quedo en espera de su favorable respuesta.</p>"
-    +"<p class='cuerpo'><strong>Atentamente</strong></p>"
-    +"<div class='firma-sec'>"
-    +"<div class='firma-linea'></div>"
-    +"<div class='firma-nom'>"+s.registrador+"</div>"
-    +"<div class='firma-cargo'>"+cargoFirma(s.registrador,s.area)+"</div>"
-    +"</div>"
-    +ofFolioPie(s.folio)
-    +"</body></html>";
 }
 function imprimirVB(){
   if(!vbData){toast("No hay datos para imprimir","err");return;}
@@ -7969,29 +7912,20 @@ function imprimirVB(){
     +".auth-item span{font-size:12px;font-weight:700;color:#111;}";
   var win=window.open("","_blank","width=820,height=700");
   if(!win){toast("El navegador bloqueó la ventana. Permite ventanas emergentes.","err");return;}
-  win.document.write("<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Visto Bueno "+s.folio+"</title>"
+  win.document.write(ofDiseno("B","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Visto Bueno "+s.folio+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
-    +ofHdr("VISTO BUENO")
-    +"<div class='vb-titulo'><h2>Visto Bueno de Autorización</h2><p>La siguiente solicitud de gasto ha sido autorizada</p></div>"
-    +"<div class='datos'>"
-    +"<div class='dato'><label>Fecha Solicitud</label><span>"+s.fecha+"</span></div>"
-    +"<div class='dato'><label>Area</label><span>"+s.area+"</span></div>"
-    +"<div class='dato'><label>Solicitante</label><span>"+s.registrador+"</span></div>"
-    +"<div class='dato'><label>Tipo de Gasto</label><span>"+s.tipo+"</span></div>"
-    +(s.beneficiario?"<div class='dato'><label>Beneficiario</label><span>"+s.beneficiario+"</span></div>":"<div></div>")
-    +"<div class='dato full'><label>Descripcion</label><span style='font-weight:400;'>"+s.descripcion+"</span></div>"
-    +"</div>"
-    +"<div class='auth-box'><h3>Datos de autorización</h3>"
-    +"<div class='auth-grid'>"
-    +"<div class='auth-item'><label>Autorizado por</label><span>"+s.autorizadoPor+"</span></div>"
-    +"<div class='auth-item'><label>Fecha y hora</label><span>"+fechaAut+"</span></div>"
-    +"<div class='auth-item'><label>Estado</label><span style='color:#15803d;'>APROBADO</span></div>"
-    +"</div></div>"
+    +ofHdr("VISTO BUENO DE AUTORIZACIÓN")
+    +"<p style='margin-bottom:14px;'>La siguiente solicitud de gasto ha sido autorizada:</p>"
+    +ofSub("Datos de la solicitud")
+    +ofDatos([["FECHA",s.fecha,"ÁREA",s.area],["SOLICITANTE",s.registrador],["TIPO DE GASTO",s.tipo],s.beneficiario?["BENEFICIARIO",s.beneficiario]:null,["DESCRIPCIÓN",s.descripcion]])
+    +ofSub("Datos de autorización")
+    +ofDatos([["AUTORIZÓ",s.autorizadoPor],["FECHA Y HORA",fechaAut,"ESTADO","APROBADO"]])
+
     +"<div class='of-flbl' style='margin-top:30px;'>Autoriza</div>"
     +"<div style='margin-top:6px;'>"+ofFirma(s.autorizadoPor,"AUTORIZADOR")+"</div>"
     +"<div class='pie' style='margin-top:24px;'>Generado el "+fechaAut+" — Sistema de Egresos H. Ayuntamiento de Tlacotalpan, Ver.</div>"
     +ofFolioPie(s.folio)
-    +"</body></html>");
+    +"</body></html>"));
   win.document.close();
   setTimeout(function(){win.print();},400);
 }
@@ -8170,8 +8104,8 @@ function rRecVisualizar(){
   var data=comps.filter(function(c){
     if(de&&(c.fechaRecepcion||"")<de) return false;
     if(ha&&(c.fechaRecepcion||"")>ha) return false;
-    if(q&&(c.folioVale||"").indexOf(q)<0
-      &&(c.folioActa||"").indexOf(q)<0
+    if(q&&(recFV(c)||"").indexOf(q)<0
+      &&(recFA(c)||"").indexOf(q)<0
       &&(c.ordFolio||"").indexOf(q)<0
       &&(c.proveedor||"").toUpperCase().indexOf(q)<0
       &&(c.area||"").toUpperCase().indexOf(q)<0) return false;
@@ -8184,11 +8118,12 @@ function rRecVisualizar(){
     var numProds=(c.productosRecibidos||[]).length;
     var ord=ordsMap[c.ordId]||{};
     var esParcial=false; // Surtido parcial deshabilitado
+    var fV=recFV(c), fA=recFA(c); // V375: solo el documento que corresponde
     return "<tr>"
-      +"<td><b class='lnk-vale' data-compid='"+c.id+"' style='color:var(--vino);cursor:pointer;text-decoration:underline;'>"+c.folioVale+"</b>"
+      +"<td>"+(fV?"<b class='lnk-vale' data-compid='"+c.id+"' style='color:var(--vino);cursor:pointer;text-decoration:underline;'>"+fV+"</b>":"—")
         +(numRec>1?"<span style='margin-left:6px;background:var(--gold);color:#222;border-radius:10px;padding:1px 7px;font-size:10px;font-weight:700;'>Entrega "+numRec+"</span>":"")
       +"</td>"
-      +"<td><b class='lnk-acta' data-compid='"+c.id+"' style='color:var(--vino);cursor:pointer;text-decoration:underline;'>"+c.folioActa+"</b></td>"
+      +"<td>"+(fA?"<b class='lnk-acta' data-compid='"+c.id+"' style='color:var(--vino);cursor:pointer;text-decoration:underline;'>"+fA+"</b>":"—")+"</td>"
       +"<td style='font-size:11px;color:var(--text3);'>"+c.ordFolio+(esParcial?"<br><span style='font-size:10px;background:#FAEEDA;color:#633806;border-radius:8px;padding:1px 6px;'>Parcial</span>":"")+"</td>"
       +"<td>"+(c.fechaRecepcion||"—")+"</td>"
       +"<td style='font-size:11px;'>"+(c.area||"—")+"</td>"
@@ -8197,8 +8132,7 @@ function rRecVisualizar(){
       +"<td style='text-align:center;'><span style='background:var(--bg3);border-radius:12px;padding:2px 10px;font-size:11px;'>"+numProds+" art.</span></td>"
       +"<td style='text-align:center;'>"
         +"<div style='display:flex;gap:4px;justify-content:center;flex-wrap:wrap;'>"
-        +"<button class='btn bgold btm btn-impr-vale' data-compid='"+c.id+"'>📄 Vale</button>"
-        +"<button class='btn bgold btm btn-impr-acta' data-compid='"+c.id+"'>📄 Acta</button>"
+        +(fA?"<button class='btn bgold btm btn-impr-acta' data-compid='"+c.id+"'>📄 Acta</button>":"<button class='btn bgold btm btn-impr-vale' data-compid='"+c.id+"'>📄 Vale</button>")
         +"<button class='btn bvino btm' onclick=\"irAComprobacionesDesdeRec('"+c.id+"','fac')\">→ Ir a Comprobaciones</button>"
         +"</div>"
       +"</td>"
@@ -9557,7 +9491,7 @@ function sufOficioMarco(titulo,contenido){
     +".der{text-align:right;}.b{font-weight:700;}.c{text-align:center;}"
     +"p.j{text-align:justify;line-height:1.32;margin:0 0 9pt;}"
     +"table{border-collapse:collapse;width:100%;margin:2pt 0 10pt;font-size:9pt;}"
-    +"td,th{border:1px solid #000;padding:3pt 6pt;vertical-align:top;}th{text-align:center;background:#f2f2f2;}"
+    +"td,th{border:1px solid #4b5563;padding:3pt 6pt;vertical-align:top;}th{text-align:center;background:#f2f2f2;}"
     +".prov{color:#b91c1c;font-size:8.5pt;font-weight:700;}"
     +"@media screen{body{background:#e5e7eb;}.pag{background:#fff;margin:12px auto;box-shadow:0 2px 10px rgba(0,0,0,.2);}}"
     +"</style></head><body><div class='pag'>"
@@ -9840,7 +9774,7 @@ function rqBuildPrint(data){
     filas+="<tr><td style='height:16px;'>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>";
   }
   var extras=ofCSS();
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Requisicion "+data.folio+"</title>"
+  return ofDiseno("C","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Requisicion "+data.folio+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
     +ofHdr("REQUISICIÓN DE MATERIALES Y SUMINISTROS")
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:8px;'>Datos de la solicitud:</div>"
@@ -9851,7 +9785,7 @@ function rqBuildPrint(data){
     +"<div class='fila'><span class='l'>RESPONSABLE:</span><span class='v'>"+(data.solicitante||"")+"</span>"
     +"<span class='der'><span class='lder'>PROGRAMA</span><span class='of-box' style='font-weight:600;font-size:9px;'>"+(data.programa||"&nbsp;")+"</span></span></div>"
     +"<div class='fila'><span class='l'></span><span class='v'></span><span class='der'><span class='lder'>FECHA REQUISICIÓN</span><span class='of-box'>"+(data.fecha||"&nbsp;")+"</span></span></div>"
-    +(data.solFolio?"<div style='font-size:8.5px;color:#6b7280;margin-top:2px;'>Solicitud origen: "+data.solFolio+"</div>":"")
+    +ofRefFila({sol:data.solFolio})
     +"</div>"
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:6px;'>Detalle de bienes o servicios solicitados:</div>"
     +"<table class='of-tabla'><thead><tr>"
@@ -9876,7 +9810,7 @@ function rqBuildPrint(data){
     +"<div><div class='of-flbl'>Autoriza</div>"+ofFirma("ING. CHRISTIAN ROMERO PEREZ","PRESIDENTE MUNICIPAL")+"</div>"
     +"</div>"))
     +ofFolioPie(data.folio)
-    +"</body></html>";
+    +"</body></html>");
 }
 
 
@@ -9975,7 +9909,7 @@ function rqImprimirOrdenCompra(r){
     filas+="<tr><td style='height:16px;'>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>";
   }
   var extras=ofCSS();
-  var html="<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Orden de Compra "+folioOC+"</title>"
+  var html=ofDiseno("C","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Orden de Compra "+folioOC+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
     +ofHdr("ORDEN DE COMPRA")
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:8px;'>Datos de la orden:</div>"
@@ -9987,7 +9921,7 @@ function rqImprimirOrdenCompra(r){
     +"<div class='fila'><span class='l'>RESPONSABLE:</span><span class='v'>"+(r.solicitante||"")+"</span>"
     +"<span class='der'><span class='lder'>PROGRAMA</span><span class='of-box' style='font-weight:600;font-size:9px;'>"+(r.programa||"&nbsp;")+"</span></span></div>"
     +"<div class='fila'><span class='l'>PROVEEDOR:</span><span class='v' style='font-weight:700;'>"+(proveedor||"").toUpperCase()+"</span></div>"
-    +(r.solFolio?"<div style='font-size:8.5px;color:#6b7280;margin-top:2px;'>Solicitud origen: "+r.solFolio+" &nbsp;·&nbsp; Requisición: "+r.folio+"</div>":"")
+    +ofRefFila({sol:r.solFolio,req:r.folio})
     +"</div>"
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:6px;'>Detalle de bienes o servicios:</div>"
     +"<table class='of-tabla'><thead><tr>"
@@ -10007,7 +9941,7 @@ function rqImprimirOrdenCompra(r){
     +"<div><div class='of-flbl'>Visto Bueno</div>"+ofFirma("LIC. YAMILETH DEL CARMEN MARQUEZ VERGARA","REGIDORA I")+"</div>"
     +"</div>"))
     +ofFolioPie(folioOC)
-    +"</body></html>";
+    +"</body></html>");
   var win=window.open("","_blank","width=960,height=900");
   if(!win){toast("Permite ventanas emergentes para imprimir","err");return;}
   win.document.write(html);win.document.close();
@@ -10042,7 +9976,7 @@ function compBuildReporteFotos(ord){
       +(src?"<img src='"+src+"'>":"<span class='ef-vacio'>( ESPACIO PARA FOTOGRAFÍA )</span>")
       +"</div>";
   };
-  var firmasHtml=firAplica(ord.fecha)?firBloque("EVIDENCIA",ord.fecha,{director:ord.solicitante,area:ord.area}):( // V373
+  var firmasHtml=firAplica(ord.fecha)?ofFlblControl()+firBloque("EVIDENCIA",ord.fecha,{director:ord.solicitante,area:ord.area}):( // V373
     "<div class='of-fila2' style='margin-top:10px;'>"
     +ofFirma(ord.solicitante||"",cargoFirma(ord.solicitante,ord.area)+" — SOLICITA")
     +ofFirma("LIC. ERÉNDIRA SALGADO CARRIÓN","TITULAR DEL ÓRGANO INTERNO DE CONTROL — REVISA")
@@ -10051,19 +9985,9 @@ function compBuildReporteFotos(ord){
     +ofFirma("C.P. ALICIA HUERVO DIAZ","TESORERA MUNICIPAL — VALIDA")
     +ofFirma("ING. CHRISTIAN ROMERO PEREZ","PRESIDENTE MUNICIPAL — AUTORIZA")
     +"</div>");
-  var datosHtml=""
-    +"<table class='of-tabla' style='margin-bottom:10px;font-size:9.5px;'><tbody>"
-    +"<tr><td style='font-weight:700;background:#f9fafb;width:150px;'>FUENTE DE FINANCIAMIENTO</td>"
-    +"<td style='text-align:center;font-weight:700;background:#FBF3DC;width:110px;'>"+(ord.fondo||"&nbsp;")+"</td>"
-    +"<td style='font-weight:700;background:#f9fafb;width:65px;'>EJERCICIO</td>"
-    +"<td style='text-align:center;font-weight:700;width:48px;'>"+ejercicio+"</td>"
-    +"<td style='font-weight:700;background:#f9fafb;width:45px;'>AREA</td>"
-    +"<td style='text-align:center;'>"+(ord.area||"")+"</td></tr>"
-    +"<tr><td style='font-weight:700;background:#f9fafb;'>PROGRAMA / ACCIÓN</td>"
-    +"<td colspan='5'>"+(ord.programa||"&nbsp;")+"</td></tr>"
-    +"<tr><td style='font-weight:700;background:#f9fafb;'>DESCRIPCIÓN</td>"
-    +"<td colspan='5'>"+(desc||(ord.folio?"EVIDENCIA DE LA ORDEN DE COMPRA "+ord.folio:"&nbsp;"))+"</td></tr>"
-    +"</tbody></table>";
+  var datosHtml=ofDatos([["FUENTE DE FINANCIAMIENTO",ofFuente(ord.fondo,ejercicio)],["PROGRAMA / ACCIÓN",ord.programa],["ÁREA",ord.area],["DESCRIPCIÓN",desc],
+    ["REFERENCIA",ofRefs({oc:ord.folio,req:ord.reqFolio,doc:comp.ordFolio?recFV(comp)||recFA(comp):""})]],"anc");
+
   // Paginación: 2 fotos por hoja; si no hay fotos, una hoja con recuadros vacíos
   var pares=[];
   if(fotos.length){for(var i=0;i<fotos.length;i+=2)pares.push([fotos[i],fotos[i+1]||null]);}
@@ -10072,7 +9996,7 @@ function compBuildReporteFotos(ord){
     var esPrimera=pIdx===0,esUltima=pIdx===pares.length-1;
     return "<div style='"+(esUltima?"":"page-break-after:always;")+"'>"
       +(esPrimera
-        ?ofHdr("EVIDENCIA FOTOGRAFICA")+datosHtml
+        ?ofHdr("EVIDENCIA FOTOGRÁFICA")+datosHtml
         :"<div style='display:flex;justify-content:flex-end;border-bottom:1.5px solid #111;padding-bottom:6px;margin-bottom:10px;font-size:10px;font-weight:700;'>"
           +"<span>Hoja "+(pIdx+1)+" de "+pares.length+"</span></div>")
       +cajaFoto(par[0])
@@ -10087,11 +10011,11 @@ function compBuildReporteFotos(ord){
     +".ef-caja img{max-width:100%;max-height:100%;object-fit:contain;display:block;}"
     +".ef-vacio{font-size:9px;color:#9ca3af;}"
     +"@media print{div[style*='page-break-after:always']{page-break-after:always;}}";
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Evidencia Fotografica "+ord.folio+"</title>"
+  return ofDiseno("C","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Evidencia Fotografica "+ord.folio+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
     +paginas
     +ofFolioPie(folioDoc)
-    +"</body></html>";
+    +"</body></html>");
 }
 
 function getLogo(){
@@ -10137,9 +10061,12 @@ function ofCSS(){
     +".of-folio-pie{position:absolute;bottom:6mm;right:14mm;font-size:9px;color:#b3b8c2;}"
     +".of-tabla{width:100%;border-collapse:separate;border-spacing:0;border:1.2px solid #374151;border-radius:8px;overflow:hidden;font-size:10.5px;}"
     +".of-tabla th{background:#f3f4f6;font-weight:700;padding:5px 6px;font-size:9.5px;border-bottom:1px solid #374151;}"
-    +".of-tabla td{padding:4px 6px;border-bottom:1px solid #d1d5db;word-break:break-word;}"
+    +".of-tabla td{padding:4px 6px;border-bottom:1px solid #d1d5db;}"
+    +".of-tabla td[style*='text-align:right']{white-space:nowrap;}" // V375: sin partir palabras ni importes
     +".of-tabla th+th,.of-tabla td+td{border-left:1px solid #9ca3af;}"
     +".of-tabla tr:last-child td{border-bottom:none;}"
+    +".monto-box{border:1.4px solid #111;border-radius:8px;padding:10px 20px;text-align:center;margin:12px 0;}.monto-num{font-size:24px;font-weight:700;color:#111;}"
+    +".monto-lbl{font-size:10px;color:#4b5563;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;font-weight:700;}"
     +".of-tots{display:flex;flex-direction:column;align-items:flex-end;gap:3px;margin:12px 2px 4px;font-size:11px;}"
     +".of-tots .fila{display:flex;}.of-tots .l{min-width:110px;text-align:right;font-weight:700;margin-right:14px;}.of-tots .v{min-width:95px;text-align:right;font-weight:700;}"
     +".of-firma{text-align:center;margin:0 auto;width:260px;max-width:100%;}"
@@ -10170,6 +10097,154 @@ function ofFechaLarga(iso){
   var meses=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
   var d=new Date((iso||new Date().toISOString().slice(0,10))+"T12:00:00");
   return dias[d.getDay()]+", "+d.getDate()+" de "+meses[d.getMonth()]+" de "+d.getFullYear();
+}
+
+// ── V375 · DISEÑO DE LOS FORMATOS (elegido por Erendira el 28 dic 2026) ──
+// A = mismo diseño, más grande y legible · B = hoja membretada (como el oficio de suficiencia)
+// C = encabezado compacto · H = la A en hoja horizontal.
+// Se aplica al documento ya armado. Si algo falla, se imprime como estaba.
+var OF_LETRA="@page{size:letter;margin:0;}body{font-size:13.5px!important;max-width:816px!important;min-height:0!important;padding:13mm 14mm 11mm!important;isolation:isolate}" // el mismo margen en pantalla y al imprimir
+  +".of-tabla{font-size:12.5px!important}.of-tabla th,.of-tabla td{font-size:12.5px!important;padding:6px 7px!important}.of-tabla tr{page-break-inside:avoid}"
+  // Renglones de datos: todos de la misma altura, con la raya abajo y las dos columnas parejas
+  +".of-ds,.of-ds span{font-size:12px!important}.of-ds .fila{align-items:flex-end!important;min-height:26px;margin-bottom:4px!important;gap:8px}"
+  +".of-ds .l{width:104px!important;min-width:104px!important;padding-bottom:3px}.of-ds .v{flex:1 1 0;min-width:0!important;padding:0 4px 3px!important}"
+  +".of-ds .v.corta{flex:0 0 auto;width:calc(100% - 461px)}"
+  +".of-ds .der{flex:0 0 auto;align-items:flex-end!important}.of-ds .der .lder{width:90px;text-align:right;white-space:nowrap;padding-bottom:3px}"
+  +".of-ds .der .of-box{width:245px;min-width:0!important;border:0!important;border-bottom:1px solid #4b5563!important;border-radius:0!important;padding:0 4px 3px!important}"
+  +".of-ds.anc .l{width:205px!important;min-width:205px!important}.of-ds.esc .fila{min-height:36px}.monto-box{border-radius:6px!important;margin:12px 0!important;padding:10px 20px!important}.pie{border:0!important}"
+  +".of-ds .der .lder.libre{width:auto}.of-ds .der .of-box.libre{width:auto}"
+  // Tablas y firmas
+  +".of-tabla,.of-box{border-radius:6px!important}.of-tabla tbody td{height:27px}.of-tabla td[style*='width:105px'],.of-tabla td[style*='width:100px'],.of-tabla td[style*='width:95px'],.of-tabla td[style*='width:90px']{width:165px!important}"
+  +".of-flbl{font-size:12.5px!important}.of-firma{width:200px!important}.of-firma .ln{margin:48px 0 10px!important}"
+  +".of-firma .nm{font-size:11px!important}.of-firma .cg{font-size:10px!important}.of-tots{font-size:13px!important}"
+  +".resumen{margin-top:10px}.firmas{justify-content:space-around!important}.firma{flex:0 0 200px!important;padding-top:10px!important}"
+  +".dato label,.auth-item label{font-size:10.5px!important}.dato span,.auth-item span{font-size:13.5px!important}.firma{font-size:12px!important}";
+var OF_CSS_A=".of-hdr .of-logo img{width:205px!important}.of-hdr .of-escudo img{height:98px!important}.of-inst{font-size:16px!important;margin-top:2px!important}"
+  +".of-inst .p2{font-size:14px!important}.of-titulo{margin:16px 0 8px!important}.of-titulo span{font-size:20px!important}.of-fol{text-align:right;font-size:13px;font-weight:700;margin-bottom:12px}.of-titulo+.of-tabla{margin-top:18px}";
+var OF_CSS_B="body{padding:128px 78px 188px!important;min-height:27.9cm!important}.of-titulo{margin:0!important;min-height:104px;padding-left:170px;text-align:right!important}"
+  +".of-titulo span{font-size:18px!important;border:0!important}.of-titulo div{font-size:13px;font-weight:700;margin-top:4px}"
+  +".of-sup,.of-inf{position:absolute;left:0;width:100%;z-index:-1}.of-sup{top:0}.of-inf{bottom:0}.of-ds .der .of-box{width:200px}.of-ds .der .lder{width:70px}.of-ds .v.corta{width:calc(100% - 396px)}";
+var OF_CSS_C=".of-cmp{display:flex;align-items:center;gap:18px;border-bottom:2px solid #6B0F1A;padding-bottom:10px;margin-bottom:16px}.of-cmp img{width:165px}"
+  +".of-cmp .m{flex:1;text-align:center}.of-cmp .m b{display:block;font-size:12.5px}.of-cmp .m strong{display:block;font-size:18px;margin-top:6px;color:#6B0F1A}"
+  +".of-cmp .f{border:1px solid #6B0F1A;border-radius:6px;padding:8px 12px;text-align:center;font-size:11px;white-space:nowrap}.of-cmp .f b{display:block;font-size:14px;margin-top:3px}";
+var OF_JUNTO=".of-hdr .of-logo img{width:165px!important}.of-hdr .of-escudo img{height:80px!important}.of-titulo{margin-top:8px!important}.of-ds{margin-bottom:8px!important}.of-ds .fila{min-height:23px;margin-bottom:3px!important}"
+  +".monto-box{margin:8px 0!important;padding:6px 20px!important}.of-tabla th,.of-tabla td{padding:4px 7px!important}.of-tabla tbody td{height:23px}.of-firma .ln{margin:38px 0 8px!important}.of-fol{margin-bottom:6px!important}";
+function ofDiseno(op,html){
+  try{
+    var r=ofDisenoArmar(op,html);
+    if(!r.cabe&&op!=="C"){ var r2=ofDisenoArmar(op,html,true); if(r2.cabe) r=r2; } // un poco más apretado, si con eso cabe en una hoja
+    // Lo que no cabe en una hoja membretada pasa al encabezado compacto, para no tapar las franjas
+    if(op==="B"&&!r.cabe) r=ofDisenoArmar("C",html);
+    return r.html;
+  }catch(e){ console.warn("Diseño del formato",e); return html; }
+}
+// Folios de los documentos anteriores, siempre igual: REFERENCIA: SOL-… · REQ-… · OC-… · VE-…
+function ofRefs(o){
+  var sol=o.sol||"", req=o.req||"", oc=o.oc||"", uno=function(l){return l.length===1?l[0]:{};};
+  if(oc&&!req) req=uno(getOrds().filter(function(x){return x.folio===oc;})).reqFolio||"";
+  if(req&&!sol) sol=uno(getReqs().filter(function(x){return x.folio===req;})).solFolio||"";
+  if(o.siguientes&&sol&&!req){ // de la solicitud hacia adelante, si solo hay una
+    req=uno(getReqs().filter(function(x){return x.solFolio===sol;})).folio||"";
+    if(req) oc=uno(getOrds().filter(function(x){return x.reqFolio===req;})).folio||"";
+  }
+  return [sol,req,oc,o.doc].filter(function(x){return /^[A-Z]+-/.test(x||"");}).map(function(x){return "<span style='white-space:nowrap;'>"+hiEsc(x)+"</span>";}).join(" · ");
+}
+function ofRefFila(o){ var r=ofRefs(o); return r?"<div class='fila'><span class='l'>REFERENCIA:</span><span class='v'>"+r+"</span></div>":""; }
+// Regla de los formatos: los datos van sobre línea, las listas en tabla y el recuadro solo para importes, fotos y avisos.
+// Cada renglón: [rótulo, valor] o [rótulo, valor, rótulo derecho, valor derecho]
+function ofDatos(filas,cls){
+  return "<div class='of-ds"+(cls?" "+cls:"")+"'>"+filas.filter(Boolean).map(function(f){
+    return "<div class='fila'>"+(f[0]?"<span class='l'>"+f[0]+":</span><span class='v'>"+(f[1]||"&nbsp;")+"</span>":"")
+      +(f[2]?"<span class='der'><span class='lder'>"+f[2]+"</span><span class='of-box'>"+(f[3]||"&nbsp;")+"</span></span>":"")+"</div>";
+  }).join("")+"</div>";
+}
+function ofSub(t){ return "<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:6px;'>"+t+":</div>"; }
+function ofMonto(rotulo,monto){
+  return "<div class='monto-box'><div class='monto-lbl'>"+rotulo+"</div><div class='monto-num'>$"+(monto||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2})+"</div>"
+    +"<div style='font-size:10px;font-style:italic;color:#4b5563;margin-top:5px;'>("+numLetra(monto)+")</div></div>";
+}
+function ofFuente(f,ej){ return f?(/20\d\d/.test(f)?f:f+" "+ej):""; }
+function ofFlblControl(){ return "<div class='of-flbl' style='margin-top:14px;'>FIRMAS DE CONTROL</div>"; }
+// Un solo grosor (1 px) y dos grises: oscuro para recuadros, rayas y firmas; claro para divisiones de tabla
+function ofLineas(html){
+  return html.replace(/(border(?:-(top|bottom|left|right))?:\s*)[\d.]+px (solid|dashed) (#[0-9a-fA-F]{3,6})/g,function(_,p,lado,tipo,color){
+    var c=color.toLowerCase();
+    c=!lado||/^#(111|333|374151|6b0f1a)$/.test(c)?"#4b5563":"#d1d5db";
+    return p+"1px solid "+c;
+  }).replace(/font-size:9\.5px;font-weight:700;color:#6B0F1A;text-transform:uppercase;letter-spacing:\.5px/g,"font-size:12px;font-weight:700;color:#6B0F1A")
+    .replace(/background:#fdf2f4/g,"background:#fff").replace(/font-size:10\.5px;text-decoration:underline/g,"font-size:12px;color:#6B0F1A").replace(/text-decoration:underline/g,"text-decoration:none;color:#6B0F1A")
+    .replace(/background:#(?:fbf3dc|fef9c3|fef3c7|fffbeb|fef9e7|fff8e1|fef6e0|fdf6e3|fff7ed|fdf3dc)/gi,"background:#fff").replace(/>FECHA REQUISICI(?:Ó|&Oacute;)N</g,">FECHA REQ.<").replace(/>AREA</g,">ÁREA<");
+}
+function ofDatosParejos(d){
+  [].forEach.call(d.querySelectorAll(".of-ds"),function(ds){
+    var filas=[].slice.call(ds.querySelectorAll(".fila")), sola=function(f){return !f.querySelector(".der")&&f.querySelector(".v")&&f.querySelector(".v").textContent.length<=38;};
+    filas.forEach(function(f){
+      var l=f.querySelector(".l"), v=f.querySelector(".v"), der=f.querySelector(".der");
+      // Renglón con la izquierda en blanco: su dato sube al primer renglón que tenga lugar
+      if(der&&l&&v&&!(l.textContent+v.textContent).replace(/[\s\u00a0]/g,"")){
+        var libre=filas.filter(function(x){return x.parentNode&&x!==f&&sola(x);})[0];
+        if(libre){ libre.appendChild(der); f.remove(); return; }
+      }
+      // Dato suelto a la derecha (sin recuadro): lleva la misma raya que los demás
+      if(der&&!der.querySelector(".of-box")){
+        var ld=der.querySelector(".lder"), s=d.createElement("span"); s.className="of-box libre";
+        while(ld?ld.nextSibling:der.firstChild) s.appendChild(ld?ld.nextSibling:der.firstChild);
+        if(ld) ld.classList.add("libre"); der.appendChild(s);
+      }
+    });
+    filas.forEach(function(f){ if(f.parentNode&&sola(f)&&ds.querySelector(".der")) f.querySelector(".v").classList.add("corta"); });
+  });
+  // Firmas que traían raya y guiones bajos a la vez
+  [].forEach.call(d.querySelectorAll(".firma"),function(x){ x.innerHTML=x.innerHTML.replace(/_{10,}\s*(<br>)?/g,""); });
+}
+function ofDisenoArmar(op,html,junto){
+  html=ofLineas(html);
+  var d=new DOMParser().parseFromString(html,"text/html"), q=function(s){return d.querySelector(s);}, css=OF_LETRA;
+  var hdr=q(".of-hdr"), inst=q(".of-inst"), tit=q(".of-titulo"), pie=q(".of-folio-pie"), folio=pie?hiEsc(pie.textContent):"", t=tit?hiEsc(tit.textContent):"";
+  if(!hdr) return {html:html,cabe:true};
+  // Fechas 2027-01-05 → 5 ene 2027 (los folios no se tocan)
+  var MES=["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"], w=d.createTreeWalker(d.body,4), n;
+  while((n=w.nextNode())){
+    if(/^(SCRIPT|STYLE)$/.test(n.parentNode.nodeName)) continue;
+    n.nodeValue=n.nodeValue.replace(/(^|[^-\w])(\d{4})-(0[1-9]|1[0-2])-(\d\d)(?![-\d])/g,function(_,p,a,m,x){return p+(+x)+"\u00a0"+MES[m-1]+"\u00a0"+a;})
+      .replace(/\b([A-Z]{2,3})-(\d{3,4})-([A-Z])\b/g,"$1-\u2060$2-\u2060$3"); // la placa no se parte
+  }
+  if(pie) pie.remove();
+  ofDatosParejos(d);
+  if(op==="A"||op==="H"){
+    css+=OF_CSS_A+(op==="H"?"@page{size:letter landscape;margin:0;}body{max-width:1056px!important}.of-tabla td:first-child{white-space:nowrap}":"");
+    if(op==="H") d.body.classList.add("of-hor");
+    if(tit&&folio) tit.insertAdjacentHTML("afterend","<div class='of-fol'>FOLIO: "+folio+"</div>");
+  } else if(op==="B"){
+    css+=OF_CSS_B; hdr.remove(); inst.remove();
+    if(tit&&folio) tit.insertAdjacentHTML("beforeend","<div>FOLIO: "+folio+"</div>");
+    d.body.insertAdjacentHTML("afterbegin","<img class='of-sup' src='"+OF_SUF_SUP+"'><img class='of-inf' src='"+OF_SUF_INF+"'>");
+  } else {
+    css+=OF_CSS_C;
+    hdr.insertAdjacentHTML("beforebegin","<div class='of-cmp'><img src='"+OF_LOGO+"'><div class='m'><b>H. AYUNTAMIENTO CONSTITUCIONAL DE TLACOTALPAN<br>2026-2029</b><strong>"+t+"</strong></div>"
+      +(folio?"<div class='f'>FOLIO<b>"+folio+"</b></div>":"")+"</div>");
+    hdr.remove(); inst.remove(); if(tit) tit.remove();
+  }
+  if(junto) css+=OF_JUNTO;
+  var st=d.createElement("style"); st.textContent=css; d.head.appendChild(st);
+  // Se mide en una hoja oculta: si no cabe, se quitan renglones vacíos de relleno
+  var ancho=op==="H"?1056:816, alto=op==="H"?816:1056, fr=document.createElement("iframe"), cabe=true;
+  fr.style.cssText="position:fixed;left:-3000px;top:0;border:0;visibility:hidden;width:"+ancho+"px;height:"+alto+"px;";
+  document.body.appendChild(fr);
+  try{
+    var m=fr.contentDocument, cop=d.documentElement.cloneNode(true);
+    [].forEach.call(cop.querySelectorAll("script"),function(s){s.remove();});
+    m.open(); m.write("<!DOCTYPE html>"+cop.outerHTML); m.close();
+    // tamaño del logo y del escudo sin esperar a que carguen las imágenes
+    var fijo=m.createElement("style"); fijo.textContent=".of-hdr .of-logo img{height:"+(junto?84:104)+"px!important}.of-cmp img{height:84px!important}"; m.head.appendChild(fijo);
+    var fil=[].slice.call(d.querySelectorAll(".of-tabla tbody tr")), fim=[].slice.call(m.querySelectorAll(".of-tabla tbody tr"));
+    for(var i=fil.length-1;i>=0&&m.body.offsetHeight>alto;i--){
+      if(fil[i].textContent.replace(/[\s\u00a0]/g,"")) continue;
+      fil[i].remove(); fim[i].remove();
+    }
+    cabe=m.body.offsetHeight<=alto;
+  } finally { fr.remove(); }
+  return {html:"<!DOCTYPE html>"+d.documentElement.outerHTML, cabe:cabe};
 }
 
 // CSS base compartido para todos los entregables impresos
@@ -10662,7 +10737,7 @@ function rqBuildPrintServicio(data){
     filas+="<tr><td style='height:16px;'>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>";
   }
   var extras=ofCSS();
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Requisicion Servicio "+data.folio+"</title>"
+  return ofDiseno("C","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Requisicion Servicio "+data.folio+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
     +ofHdr("REQUISICIÓN DE SERVICIO")
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:8px;'>Datos de la solicitud:</div>"
@@ -10673,7 +10748,7 @@ function rqBuildPrintServicio(data){
     +"<div class='fila'><span class='l'>RESPONSABLE:</span><span class='v'>"+(data.solicitante||"")+"</span>"
     +"<span class='der'><span class='lder'>PROGRAMA</span><span class='of-box' style='font-weight:600;font-size:9px;'>"+(data.programa||"&nbsp;")+"</span></span></div>"
     +"<div class='fila'><span class='l'></span><span class='v'></span><span class='der'><span class='lder'>FECHA REQUISICIÓN</span><span class='of-box'>"+(data.fecha||"&nbsp;")+"</span></span></div>"
-    +(data.solFolio?"<div style='font-size:8.5px;color:#6b7280;margin-top:2px;'>Solicitud origen: "+data.solFolio+"</div>":"")
+    +ofRefFila({sol:data.solFolio})
     +"</div>"
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:8px;'>Datos de ejecución del servicio:</div>"
     +"<div class='of-ds'>"
@@ -10706,7 +10781,7 @@ function rqBuildPrintServicio(data){
     +"<div><div class='of-flbl'>Autoriza</div>"+ofFirma("ING. CHRISTIAN ROMERO PEREZ","PRESIDENTE MUNICIPAL")+"</div>"
     +"</div>"))
     +ofFolioPie(data.folio)
-    +"</body></html>";
+    +"</body></html>");
 }
 
 
@@ -11533,56 +11608,31 @@ function ccBuildInformeViaticos(g){
       "DECLARO BAJO PROTESTA DE DECIR VERDAD Y DE CONFORMIDAD A LO PREVISTO EN LA LEY DE RESPONSABILIDADES PARA SERVIDORES PÚBLICOS, QUE LA RELACIÓN DE GASTOS QUE PRESENTO SE REFIERE A EROGACIONES REALIZADAS EN EL DESEMPEÑO DE LA COMISIÓN QUE SE MENCIONA Y QUE POR MOTIVOS DE FUERZA MAYOR NO FUE POSIBLE RECABAR LA DOCUMENTACIÓN COMPROBATORIA CORRESPONDIENTE"+
       "</div>" : "";
 
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Informe de Viáticos "+g.folio+"</title>"+
+  return ofDiseno("B","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Informe de Viáticos "+g.folio+"</title>"+
     "<style>"+
-    "body{font-family:Arial,sans-serif;font-size:11px;margin:20px;color:#1a1a1a;}"+
-    "h1{font-size:14px;margin:0;}h2{font-size:13px;margin:4px 0;}"+
-    "table{width:100%;border-collapse:collapse;margin-bottom:10px;}"+
-    "th{background:#6B0F1A;color:#fff;padding:6px 10px;text-align:left;font-size:10px;}"+
-    "td{padding:4px 10px;border-bottom:1px solid #f0f0f0;font-size:10px;}"+
-    ".tot td{font-weight:700;background:#f5e8ea;border-top:2px solid #6B0F1A;}"+
+    printCSS(ofCSS())+ // V375: encabezado y márgenes oficiales
+    "@page{size:letter;margin:0;}"+
     ".firmas{display:flex;gap:24px;margin-top:40px;}"+
     ".firma{flex:1;text-align:center;border-top:1px solid #333;padding-top:6px;font-size:10px;}"+
-    "@media print{body{margin:8px;}}"+
     "</style></head><body>"+
-    "<div style='text-align:center;border-bottom:2px solid #6B0F1A;padding-bottom:10px;margin-bottom:14px;'>"+
-    "<h1>H. Ayuntamiento de Tlacotalpan, Ver.</h1>"+
-    "<h2>Tesorería Municipal — Informe de Viáticos</h2>"+
-    "<p style='margin:3px 0;font-size:11px;'>Ejercicio Fiscal "+EJERCICIO+"</p></div>"+ // V309: antes decía 2026 fijo
-    "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#fdf2f4;border:1px solid #e8cfd3;border-radius:6px;padding:10px;margin-bottom:14px;font-size:11px;'>"+
-    "<div><b>Folio:</b> "+g.folio+"</div>"+
-    "<div><b>Fecha:</b> "+g.fecha+"</div>"+
-    "<div><b>Comisionado:</b> "+g.solicitante+"</div>"+
-    "<div><b>Área:</b> "+g.area+"</div>"+
-    "<div><b>Destino:</b> "+(v.destino||"—")+"</div>"+
-    "<div><b>Motivo:</b> "+(v.motivo||"—")+"</div>"+
-    "<div><b>Fecha salida:</b> "+(v.fechaSalida||"—")+"</div>"+
-    "<div><b>Fecha regreso:</b> "+(v.fechaRegreso||"—")+" ("+( v.dias||0)+" días)</div>"+
-    "</div>"+
-    "<div style='display:grid;grid-template-columns:1fr 1fr;gap:16px;'>"+
-    "<div>"+
-    "<div style='font-size:11px;font-weight:700;color:#065f46;text-transform:uppercase;margin-bottom:6px;'>✅ Gastos con comprobante</div>"+
-    "<table><thead><tr><th>Concepto</th><th style='text-align:right;'>Importe</th></tr></thead>"+
-    "<tbody>"+tablaConceptos(conFact)+"</tbody>"+
-    "<tfoot><tr class='tot'><td>Subtotal</td><td style='text-align:right;'>"+fmt(totCF)+"</td></tr></tfoot>"+
-    "</table></div>"+
-    "<div>"+
-    "<div style='font-size:11px;font-weight:700;color:#c05621;text-transform:uppercase;margin-bottom:6px;'>⚠️ Gastos sin comprobante</div>"+
-    "<table><thead><tr><th>Concepto</th><th style='text-align:right;'>Importe</th></tr></thead>"+
-    "<tbody>"+tablaConceptos(sinFact)+"</tbody>"+
-    "<tfoot><tr class='tot'><td>Subtotal</td><td style='text-align:right;'>"+fmt(totSF)+"</td></tr></tfoot>"+
-    "</table></div>"+
-    "</div>"+
-    "<table style='margin-top:10px;'><tfoot>"+
-    "<tr class='tot'><td style='font-size:13px;'>TOTAL VIÁTICOS</td><td style='text-align:right;font-size:13px;'>"+fmt(totGen)+"</td></tr>"+
-    (v.reintegro?"<tr><td style='color:#78350f;'>Reintegro a Caja Chica</td><td style='text-align:right;color:#78350f;'>"+fmt(v.reintegro)+"</td></tr>":"")+" "+
-    "</tfoot></table>"+
+    ofHdr("INFORME DE VIÁTICOS")+
+    ofSub("Datos de la comisión")+
+    ofDatos([["COMISIONADO",g.solicitante],["ÁREA",g.area,"FECHA",g.fecha],["DESTINO",v.destino],["MOTIVO",v.motivo],["SALIDA",v.fechaSalida,"REGRESO",(v.fechaRegreso||"—")+" ("+(v.dias||0)+(Number(v.dias)===1?" día)":" días)")],ofRefs({sol:g.solFolio})?["REFERENCIA",ofRefs({sol:g.solFolio})]:null])+
+    "<div style='display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;'>"+
+    [["Gastos con comprobante",conFact,totCF],["Gastos sin comprobante",sinFact,totSF]].map(function(x){
+      return "<div>"+ofSub(x[0])+"<table class='of-tabla'><thead><tr><th style='text-align:left;'>Concepto</th><th style='text-align:right;'>Importe</th></tr></thead><tbody>"+tablaConceptos(x[1])
+        +"<tr><td style='text-align:right;font-weight:700;border-top:1px solid #111;'>Subtotal</td><td style='text-align:right;font-weight:700;border-top:1px solid #111;'>"+fmt(x[2])+"</td></tr></tbody></table></div>";
+    }).join("")+"</div>"+
+    "<div class='of-tots'><div class='fila'><span class='l'>Total de viáticos</span><span class='v'>"+fmt(totGen)+"</span></div></div>"+
+    (v.reintegro?"<div style='text-align:right;font-weight:700;margin-bottom:8px;'>Reintegro a Caja Chica: "+fmt(v.reintegro)+"</div>":"")+
+
     leyendaSF+
+    (firAplica(g.fecha)?ofFlblControl()+firBloque("VIATICOS",g.fecha,{director:g.solicitante,area:g.area}): // V373: el OIC ya no firma
     "<div class='firmas'>"+
-    "<div class='firma'>___________________________<br>"+g.solicitante+"<br>Comisionado</div>"+
-    "<div class='firma'>___________________________<br>"+firP("tesorera",g.fecha).nombre+"<br>Tesorera Municipal</div>"+
-    (firAplica(g.fecha)?"":"<div class='firma'>___________________________<br>LIC. ERENDIRA SALGADO CARRIÓN<br>Titular OIC</div>")+ // V373: el OIC ya no firma
-    "</div></body></html>";
+    "<div class='firma'>"+g.solicitante+"<br>Comisionado</div>"+
+    "<div class='firma'>"+firP("tesorera",g.fecha).nombre+"<br>Tesorera Municipal</div>"+
+    "<div class='firma'>LIC. ERENDIRA SALGADO CARRIÓN<br>Titular OIC</div>"+
+    "</div>")+ofFolioPie(g.folio)+"</body></html>");
 }
 
 function ccBuildRecibo(g){
@@ -11613,9 +11663,7 @@ function ccBuildRecibo(g){
   if(g.viaticos){
     var vOtros=Array.isArray(g.viaticos.otros)?g.viaticos.otros.reduce(function(s,o){return s+o.importe;},0):(g.viaticos.otros||0);
     viaticosHtml="<div style='font-size:9.5px;font-weight:700;color:#6B0F1A;text-transform:uppercase;letter-spacing:.5px;margin:10px 0 4px;'>Datos del viaje y desglose del viático</div>"
-      +"<div style='font-size:10px;margin-bottom:5px;'><b>Destino:</b> "+g.viaticos.destino+" &nbsp;·&nbsp; <b>Días:</b> "+g.viaticos.dias
-      +" &nbsp;·&nbsp; <b>Salida:</b> "+g.viaticos.fechaSalida+" &nbsp;·&nbsp; <b>Regreso:</b> "+g.viaticos.fechaRegreso
-      +"<br><b>Motivo:</b> "+g.viaticos.motivo+"</div>"
+      +ofDatos([["DESTINO",g.viaticos.destino,"DÍAS",g.viaticos.dias],["SALIDA",g.viaticos.fechaSalida,"REGRESO",g.viaticos.fechaRegreso],["MOTIVO",g.viaticos.motivo]])
       +"<table class='of-tabla'><thead><tr><th style='text-align:left;'>Concepto</th><th style='text-align:right;'>Importe</th></tr></thead><tbody>"
       +"<tr><td>Transporte</td><td style='text-align:right;'>"+f(g.viaticos.transporte)+"</td></tr>"
       +"<tr><td>Hospedaje</td><td style='text-align:right;'>"+f(g.viaticos.hospedaje)+"</td></tr>"
@@ -11627,33 +11675,25 @@ function ccBuildRecibo(g){
       +(g.viaticos.reintegro>0?"<div style='font-size:10px;border:1px dashed #d97706;border-radius:8px;padding:5px 10px;margin-top:6px;color:#78350f;font-weight:600;'>Reintegro a Caja Chica: "+f(g.viaticos.reintegro)+" — pendiente de devolución por el comisionado.</div>":"");
   }
   var extras=ofCSS()
-    +".rp-row{display:flex;align-items:flex-start;margin-bottom:8px;}"
+    +".rp-row{display:flex;align-items:flex-start;margin-bottom:7px;}"
     +".rp-row .lbl{width:135px;min-width:135px;font-size:10px;font-weight:700;padding-top:5px;}"
     +".rp-row .of-box{flex:1;}"
     +".rp-cant{display:flex;align-items:stretch;padding:0;overflow:hidden;}"
-    +".rp-cant .num{width:120px;min-width:120px;border-right:1.2px solid #111;display:flex;align-items:center;justify-content:space-between;padding:4px 10px;font-size:14px;font-weight:700;}"
+    +".rp-cant .num{width:132px;min-width:132px;border-right:1.2px solid #111;display:flex;align-items:center;justify-content:space-between;padding:4px 10px;font-size:15px;font-weight:700;}"
     +".rp-cant .letra{flex:1;padding:5px 10px;font-size:9.5px;font-weight:700;display:flex;align-items:center;min-height:36px;line-height:1.35;}"
     +".rp-conc{padding:6px 10px;font-size:10.5px;min-height:56px;line-height:1.4;}";
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Recibo "+g.folio+"</title>"
+  return ofDiseno("A","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Recibo "+g.folio+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
-    +ofHdr("")
-    +"<div style='display:flex;flex-direction:column;align-items:flex-end;font-size:10.5px;margin:10px 0 4px;line-height:1.8;'>"
-    +"<div><b>AREA:</b>&nbsp;&nbsp;"+(g.area||"")+"</div>"
-    +"<div><b>FECHA:</b>&nbsp;&nbsp;"+ofFechaLarga(g.fecha)+"</div>"
-    +"</div>"
-    +"<div class='of-titulo' style='margin-top:6px;'><span>RECIBO DE PAGO</span></div>"
-    +"<div style='display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:22px;'>"
-    +"<span style='font-size:10.5px;font-weight:700;'>BUENO POR</span>"
-    +"<div class='of-box' style='min-width:150px;display:flex;justify-content:space-between;padding:5px 10px;font-size:12px;font-weight:700;'><span>$</span><span>"+(monto||0).toLocaleString("es-MX",{minimumFractionDigits:2})+"</span></div>"
-    +"</div>"
-    +"<div class='rp-row'><div class='lbl'>RECIBI LA CANTIDAD DE:</div><div class='of-box rp-cant'>"
-    +"<div class='num'><span>$</span><span>"+(monto||0).toLocaleString("es-MX",{minimumFractionDigits:2})+"</span></div>"
-    +"<div class='letra'>("+numLetra(monto)+")</div>"
-    +"</div></div>"
-    +"<div class='rp-row'><div class='lbl'>POR CONCEPTO DE:</div><div class='of-box rp-conc'>"+(concepto||"&nbsp;")+"</div></div>"
+    +ofHdr("RECIBO DE PAGO")
+    // V375: mismo acomodo que la orden de pago (la fecha va abajo, antes de las firmas)
+    +ofDatos([["REFERENCIA",ofRefs({sol:g.solFolio}),"BUENO POR",f(monto)]])
+    +ofMonto("Recibí la cantidad de",monto)
+    +ofDatos([["CONCEPTO",concepto]])
+
     +desgloseHtml
     +viaticosHtml
-    +(firAplica(g.fecha)?firBloque("RECIBO",g.fecha,{recibe:recibe,cargoRecibe:cargoRecibe}):( // V373: firmas 2027 del catálogo
+    +"<div style='text-align:center;font-weight:700;font-size:10.5px;margin-top:16px;'>TLACOTALPAN, VER.<br>"+ofFechaLarga(g.fecha)+"</div>"
+    +(firAplica(g.fecha)?ofFlblControl()+firBloque("RECIBO",g.fecha,{recibe:recibe,cargoRecibe:cargoRecibe}):( // V373: firmas 2027 del catálogo
     "<div class='of-fila2' style='margin-top:20px;'>"
     +"<div><div class='of-flbl'>RECIBÍ</div>"+ofFirma(recibe,cargoRecibe)+"</div>"
     +"<div><div class='of-flbl'>ENTREGÓ</div>"+ofFirma("C.P. ALICIA HUERVO DIAZ","TESORERA MUNICIPAL")+"</div>"
@@ -11661,7 +11701,7 @@ function ccBuildRecibo(g){
     +"<div class='of-flbl' style='margin-top:18px;'>AUTORIZACIÓN</div>"
     +ofFirma("ING. CHRISTIAN ROMERO PEREZ","PRESIDENTE MUNICIPAL")))
     +ofFolioPie(g.folio)
-    +"</body></html>";
+    +"</body></html>");
 }
 
 function ccImprimirRecibo(solId){
@@ -12509,12 +12549,12 @@ function arqBuildReembolso(r,vales){
   var filas=vales.map(function(g,ki){
     return "<tr>"
       +"<td style='text-align:center;font-size:10px;'>"+(ki+1)+"</td>"
-      +"<td style='font-weight:700;color:#6B0F1A;'>"+g.folio+"</td>"
-      +"<td>"+g.fecha+"</td>"
+      +"<td style='font-weight:700;color:#6B0F1A;white-space:nowrap;'>"+g.folio+"</td>"
+      +"<td style='white-space:nowrap;'>"+g.fecha+"</td>"
       +"<td style='font-size:10px;'>"+g.area+"</td>"
       +"<td style='font-size:10px;'>"+g.solicitante+"</td>"
       +"<td style='font-size:10px;'>"+g.tipo+"</td>"
-      +"<td style='font-size:10px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'>"+g.descripcion+"</td>"
+      +"<td style='font-size:10px;'>"+g.descripcion+"</td>"
       +"<td style='text-align:right;font-weight:700;'>"+f(g.monto)+"</td>"
       +"</tr>";
   }).join("");
@@ -12524,7 +12564,7 @@ function arqBuildReembolso(r,vales){
     +".monto-num{font-size:24px;font-weight:700;color:#111;}"
     +".monto-lbl{font-size:10px;color:#4b5563;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;font-weight:700;}"
     +".monto-letra{font-size:10px;font-style:italic;color:#4b5563;margin-top:5px;}";
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Reembolso Caja Chica "+r.folio+"</title>"
+  return ofDiseno("H","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Reembolso Caja Chica "+r.folio+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
     +ofHdr("CHEQUE DE REEMBOLSO — CAJA CHICA")
     +"<div class='of-ds'>"
@@ -12558,7 +12598,7 @@ function arqBuildReembolso(r,vales){
     +"<div><div class='of-flbl'>Recibe</div>"+ofFirma("&nbsp;","AUXILIAR ADMINISTRATIVO")+"</div>"
     +"</div>"))
     +ofFolioPie(r.folio)
-    +"</body></html>";
+    +"</body></html>");
 }
 
 function arqImprimirResumen(){
@@ -12580,7 +12620,7 @@ function arqImprimirResumen(){
   var hoy=new Date(),fechaGen=hoy.getDate()+" de "+meses[hoy.getMonth()]+" de "+hoy.getFullYear();
   var logo=getLogo();
   var filas=cc.map(function(g){
-    return"<tr><td>"+g.folio+"</td><td>"+g.fecha+"</td><td>"+g.area+"</td>"
+    return"<tr><td style='white-space:nowrap;'>"+g.folio+"</td><td style='white-space:nowrap;'>"+g.fecha+"</td><td>"+g.area+"</td>"
       +"<td>"+g.solicitante+"</td><td>"+g.tipo+"</td><td>"+g.tipoComp+"</td>"
       +"<td style='text-align:right;font-weight:700;'>"+f(g.monto)+"</td>"
       +"<td style='text-align:center;font-size:10px;'>"+(g.reembolsoFolio||"—")+"</td></tr>";
@@ -12588,13 +12628,12 @@ function arqImprimirResumen(){
   // V218: FORMATO OFICIAL
   var extras=ofCSS();
   rqAbrirVentana(
-    "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Arqueo Caja Chica</title>"
+    ofDiseno("H","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Arqueo Caja Chica</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
     +ofHdr("ARQUEO DE CAJA CHICA")
     +"<div class='of-ds'>"
-    +"<div class='fila'><span class='l'>FECHA:</span><span class='v'>"+fechaGen+"</span>"
-    +(de||ha?"<span class='der'><span class='lder'>PERIODO</span><span class='of-box'>"+(de||"inicio")+" al "+(ha||"hoy")+"</span></span>":"")
-    +"</div>"
+    +"<div class='fila'><span class='der'><span class='lder'>FECHA</span><span class='of-box'>"+fechaGen+"</span></span></div>"
+    +(de||ha?"<div class='fila'><span class='der'><span class='lder'>PERIODO</span><span class='of-box'>"+(de||"inicio")+" al "+(ha||"hoy")+"</span></span></div>":"")
     +"</div>"
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:6px;'>Detalle de movimientos:</div>"
     +"<table class='of-tabla'><thead><tr><th>Folio</th><th>Fecha</th><th style='text-align:left;'>Área</th><th style='text-align:left;'>Solicitante</th>"
@@ -12609,7 +12648,7 @@ function arqImprimirResumen(){
     +"<div><div class='of-flbl'>Tesorería</div>"+ofFirma("CP. ALICIA HUERVO DIAZ","TESORERA MUNICIPAL")+"</div>"
     +"<div><div class='of-flbl'>Revisa</div>"+ofFirma("LIC. ERENDIRA SALGADO CARRION","TITULAR OIC")+"</div>"
     +"</div>"))
-    +"</body></html>"
+    +"</body></html>")
   );
 }
 
@@ -13450,7 +13489,7 @@ function pagBuildOP(pago){
     +".op-cant .letra{flex:1;padding:5px 10px;font-size:9.5px;font-weight:700;display:flex;align-items:center;min-height:36px;line-height:1.35;}"
     +".op-conc{padding:6px 10px;font-size:10.5px;min-height:56px;line-height:1.4;}"
     +".op-txt{font-size:10.5px;line-height:1.55;margin-bottom:10px;}";
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Orden de Pago "+pago.folio+"</title>"
+  return ofDiseno("A","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Orden de Pago "+pago.folio+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
     +ofHdr("ORDEN DE PAGO")
     // V359: una OP cancelada se imprime con la franja de cancelación
@@ -13459,20 +13498,18 @@ function pagBuildOP(pago){
         +(pago.cancelacion.autorizadoPor?" · autorizó "+hiEsc(pago.cancelacion.autorizadoPor):"")+" · "+hiEsc(pago.cancelacion.motivo||"")+"</div>":"")+"</div>":"")
     +"<div style='display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:14px;'>"
     +"<div style='font-size:11px;font-weight:700;line-height:1.6;'>"+firP("tesorera",pago.fecha).nombre+"<br>TESORERA MUNICIPAL<br>PRESENTE</div>"
-    +"<div style='display:flex;align-items:center;gap:8px;'><span style='font-size:10.5px;font-weight:700;'>FONDO</span>"
-    +"<div class='of-box' style='min-width:150px;text-align:center;font-weight:700;font-size:10.5px;padding:4px 10px;'>"+(fondo||"&nbsp;")+"</div></div>"
+    +"<div class='of-ds' style='margin:0;'><div class='fila'><span class='der'><span class='lder'>FONDO</span><span class='of-box'>"+(fondo||"&nbsp;")+"</span></span></div></div>"
     +"</div>"
+
     +"<p class='op-txt'>CON FUNDAMENTO EN LOS ARTÍCULOS 36 FRACCIÓN XIII, 37 FRACCIÓN VII, 38 FRACCIÓN VI, 70 FRACCIÓN IX DE LA LEY ORGANICA DEL MUNICIPIO LIBRE DEL ESTADO DE VERACRUZ DE IGNACIO DE LA LLAVE, SÍRVASE A PAGAR A:</p>"
-    +"<div class='op-row'><div class='lbl'>NOMBRE DE:</div><div class='of-box op-nombre'>"+benef+"</div></div>"
-    +"<div class='op-row'><div class='lbl'>LA CANTIDAD DE:</div><div class='of-box op-cant'>"
-    +"<div class='num'><span>$</span><span>"+(total||0).toLocaleString("es-MX",{minimumFractionDigits:2})+"</span></div>"
-    +"<div class='letra'>("+totalLetra+")</div>"
-    +"</div></div>"
-    +"<div class='op-row'><div class='lbl'>POR CONCEPTO DE:</div><div class='of-box op-conc'>"+(concepto||"&nbsp;")+"</div></div>"
+    +ofDatos([["NOMBRE DE","<b>"+benef+"</b>"]])
+    +ofMonto("La cantidad de",total)
+    +ofDatos([["CONCEPTO",concepto]])
+
     +"<p class='op-txt' style='margin-top:12px;'>SEGÚN FACTURA(S) QUE PROCEDA(N) DE CONFORMIDAD CON LAS DISPOSICIONES LEGALES Y PRESUPUESTALES APLICABLES A LA CUENTA CONTABLE CORRESPONDIENTE.</p>"
     +detalleHtml
     +"<div style='text-align:center;font-weight:700;font-size:10.5px;margin-top:16px;'>TLACOTALPAN, VER.<br>"+fechaDoc+"</div>"
-    +(firAplica(pago.fecha)?firBloque("OP",pago.fecha):( // V373: firmas 2027 del catálogo
+    +(firAplica(pago.fecha)?ofFlblControl()+firBloque("OP",pago.fecha):( // V373: firmas 2027 del catálogo
     "<div class='of-flbl' style='margin-top:14px;'>AUTORIZACIÓN</div>"
     +ofFirma("ING. CHRISTIAN ROMERO PEREZ","PRESIDENTE MUNICIPAL")
     +"<div class='of-fila2' style='margin-top:6px;'>"
@@ -13481,7 +13518,7 @@ function pagBuildOP(pago){
     +"</div>"
     +ofFirma("LIC. AMALIA ROMERO AGUILERA","SECRETARIA DEL AYUNTAMIENTO")))
     +ofFolioPie(pago.folio)
-    +"</body></html>";
+    +"</body></html>");
 }
 
 // ============================================================
@@ -13617,6 +13654,9 @@ function compAbrirRecepcion(ordId){
     inpHora.value=now.getHours().toString().padStart(2,"0")+":"+now.getMinutes().toString().padStart(2,"0");
   }
   document.getElementById("comp-rec-obs").value="";
+  var esServRec=compActaEsServicio({},o); // V375: materiales = vale; servicios = acta
+  document.getElementById("comp-rec-b-vale").style.display=esServRec?"none":"";
+  document.getElementById("comp-rec-b-acta").style.display=esServRec?"":"none";
   om("m-comp-rec");
 }
 
@@ -13676,8 +13716,10 @@ function compGuardarRecepcion(tipDoc){
   var recsPrevias=comps.filter(function(c){return c.ordId===compOrdSel.id;});
   var numRec=recsPrevias.length+1;
   var sufijo=compOrdSel.folio.replace(/^OC-/,"");
-  var folioVale="VE-"+sufijo+(numRec>1?"-"+numRec:"");
-  var folioActa="AR-"+sufijo+(numRec>1?"-"+numRec:"");
+  // V375: cada recepción lleva un solo documento: vale (materiales) o acta (servicios)
+  var esServRec=compActaEsServicio({},compOrdSel);
+  var folioVale=esServRec?"":"VE-"+sufijo+(numRec>1?"-"+numRec:"");
+  var folioActa=esServRec?"AR-"+sufijo+(numRec>1?"-"+numRec:""):"";
   // Siempre crear nuevo registro por recepción
   var comp={
     id:String(Date.now()),
@@ -13770,6 +13812,9 @@ function compAbrirDocs(ordId){
     +"<b>"+o.folio+"</b> &nbsp;|&nbsp; <b>Proveedor:</b> "+o.proveedor
     +(comp?"&nbsp;|&nbsp; <b>Fecha recepción:</b> "+comp.fechaRecepcion:"")
     +"</div>";
+  var esServRe=compActaEsServicio(comp||{},o); // V375
+  document.getElementById("btn-reimp-vale").style.display=esServRe?"none":"";
+  document.getElementById("btn-reimp-acta").style.display=esServRe?"":"none";
   document.getElementById("btn-reimp-vale").onclick=function(){
     if(comp) rqAbrirVentana(compBuildVale(comp,o));
     else toast("No hay recepción registrada para esta orden","err");
@@ -13833,23 +13878,21 @@ function compBuildVale(comp,ord){
   }
   var tot=sub+iva;
   var extras=ofCSS();
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Vale de Entrega "+folioDoc+"</title>"
+  return ofDiseno("C","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Vale de Entrega "+folioDoc+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
     +ofHdr("VALE DE ENTREGA")
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:8px;'>Datos de la solicitud:</div>"
     +"<div class='of-ds'>"
-    +"<div class='fila'><span class='l'>FECHA:</span><span class='v'>"+fechaSol+"</span></div>"
+    +"<div class='fila'><span class='l'>FECHA:</span><span class='v'>"+fechaSol+"</span>"
+    +"<span class='der'><span class='lder'>ENTREGA</span><span class='of-box'>"+(comp.fechaRecepcion||"")+(comp.horaRecepcion?" — "+comp.horaRecepcion+" hrs":"")+"</span></span></div>"
     +"<div class='fila'><span class='l'>ÁREA:</span><span class='v'>"+(comp.area||"")+"</span>"
     +"<span class='der'><span class='lder'>FONDO</span><span class='of-box'>"+(fondo||"&nbsp;")+"</span></span></div>"
     +"<div class='fila'><span class='l'>RESPONSABLE:</span><span class='v'>"+(comp.solicitante||"")+"</span>"
     +"<span class='der'><span class='lder'>PROGRAMA</span><span class='of-box' style='font-weight:600;font-size:9px;'>"+(programa||"&nbsp;")+"</span></span></div>"
-    +"<div class='fila'><span class='l'>PROVEEDOR:</span><span class='v'>"+(comp.proveedor||"").toUpperCase()+"</span>"
-    +"<span class='der' style='font-size:10px;'><span class='lder'>OC: </span>"+comp.ordFolio+(comp.reqFolio?" &nbsp;·&nbsp; REQ: "+comp.reqFolio:"")+"</span></div>"
+    +"<div class='fila'><span class='l'>PROVEEDOR:</span><span class='v'>"+(comp.proveedor||"").toUpperCase()+"</span></div>"
+    +ofRefFila({oc:comp.ordFolio,req:comp.reqFolio})
     +"</div>"
-    +"<div style='display:flex;align-items:baseline;justify-content:space-between;margin-bottom:6px;'>"
-    +"<span style='font-weight:700;font-size:10.5px;text-decoration:underline;'>Detalle de bienes o servicios entregados:</span>"
-    +"<span style='font-size:12px;'><b>FECHA ENTREGA:</b>&nbsp;<span style='border-bottom:1px solid #111;padding:0 16px 2px;font-weight:700;'>"+(comp.fechaRecepcion||"")+(comp.horaRecepcion?" — "+comp.horaRecepcion+" hrs":"")+"</span></span>"
-    +"</div>"
+    +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:6px;'>Detalle de bienes o servicios entregados:</div>"
     +"<table class='of-tabla'><thead><tr>"
     +"<th>No.</th><th>Cantidad</th><th>U.M.</th><th style='text-align:left;'>Descripción</th>"
     +"<th style='text-align:left;'>Uso / Destino</th><th style='text-align:right;'>Precio</th><th style='text-align:right;'>Importe</th>"
@@ -13871,7 +13914,7 @@ function compBuildVale(comp,ord){
     +"<div><div class='of-flbl'>Autoriza</div>"+ofFirma("ING. CHRISTIAN ROMERO PEREZ","PRESIDENTE MUNICIPAL")+"</div>"
     +"</div>"))
     +ofFolioPie(folioDoc)
-    +"</body></html>";
+    +"</body></html>");
 }
 
 // ── ENTREGABLE 2: ACTA DE RECEPCIÓN (documento interno) ──
@@ -13883,7 +13926,12 @@ function compActaEsServicio(comp,ord){
   var r=getReqs().filter(function(x){return (reqId&&x.id===reqId)||(reqFolio&&x.folio===reqFolio);})[0];
   return esS(r);
 }
+// V375: folio del documento que corresponde. Las recepciones anteriores traen los dos; se usa solo el suyo.
+function recEsServ(c){ return c.folioVale&&c.folioActa?compActaEsServicio(c,getOrds().filter(function(o){return o.id===c.ordId;})[0]):!!c.folioActa; }
+function recFV(c){ return recEsServ(c)?"":(c.folioVale||""); }
+function recFA(c){ return recEsServ(c)?(c.folioActa||""):""; }
 function compBuildActa(comp,ord){
+  var esServ=compActaEsServicio(comp,ord);
   var meses=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
   var hoy=new Date(),fechaGen=hoy.getDate()+" de "+meses[hoy.getMonth()]+" de "+hoy.getFullYear();
   var fechaRec=new Date(comp.fechaRecepcion+"T12:00:00");
@@ -13894,7 +13942,7 @@ function compBuildActa(comp,ord){
     var parcial=p.cantidadPedida&&parseFloat(p.cantidad)<parseFloat(p.cantidadPedida);
     return"<tr>"
       +"<td style='text-align:center;font-weight:700;'>"+p.cantidad+"</td>"
-      +(parcial?"<td style='text-align:center;color:#92400e;font-size:10px;'>"+p.cantidadPedida+" pedidas</td>":"<td></td>")
+      +(parcial?"<td style='text-align:center;color:#92400e;font-size:10px;'>"+p.cantidadPedida+"</td>":"<td style='text-align:center;'>"+(p.cantidadPedida||p.cantidad)+"</td>")
       +"<td style='text-align:center;'>"+p.um+"</td>"
       +"<td>"+p.descripcion+"</td>"
       +"</tr>";
@@ -13905,28 +13953,29 @@ function compBuildActa(comp,ord){
     +".declaratoria{font-size:11px;color:#111;line-height:1.7;margin-bottom:14px;text-align:justify;}"
     +".obs{border:1px dashed #9ca3af;border-radius:8px;padding:8px 12px;font-size:10.5px;margin-bottom:14px;}"
     +".obs label{font-size:9px;font-weight:700;color:#111;text-transform:uppercase;display:block;margin-bottom:3px;}";
-  return"<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Acta de Recepcion "+folioDoc+"</title>"
+  return ofDiseno("B","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Acta de Recepcion "+folioDoc+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
-    +ofHdr(compActaEsServicio(comp,ord)?"ACTA DE RECEPCIÓN DE SERVICIOS":"ACTA DE RECEPCIÓN DE MERCANCÍA") // V319
+    +ofHdr(esServ?"ACTA DE ENTREGA-RECEPCIÓN DE SERVICIOS":"ACTA DE RECEPCIÓN DE MERCANCÍA") // V319
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:8px;'>Datos de la recepción:</div>"
     +"<div class='of-ds'>"
     +"<div class='fila'><span class='l'>FECHA:</span><span class='v'>"+fechaDoc+"</span>"
-    +"<span class='der'><span class='lder'>OC</span><span class='of-box'>"+comp.ordFolio+"</span></span></div>"
+    +"<span class='der'><span class='lder'>HORA</span><span class='of-box'>"+(comp.horaRecepcion?comp.horaRecepcion+" hrs":"&nbsp;")+"</span></span></div>"
     +"<div class='fila'><span class='l'>ÁREA:</span><span class='v'>"+(comp.area||"")+"</span>"
-    +"<span class='der'><span class='lder'>REQ</span><span class='of-box'>"+(comp.reqFolio||"&nbsp;")+"</span></span></div>"
-    +"<div class='fila'><span class='l'>RESPONSABLE:</span><span class='v'>"+(comp.solicitante||"")+"</span>"
-    +"<span class='der'><span class='lder'>RECIBIÓ</span><span class='of-box' style='font-weight:600;font-size:9px;'>"+(comp.recibidoPor||"&nbsp;")+"</span></span></div>"
+    +"<span class='der'><span class='lder'>FONDO</span><span class='of-box'>"+(comp.fondo||(ord&&ord.fondo)||"&nbsp;")+"</span></span></div>"
+    +"<div class='fila'><span class='l'>RESPONSABLE:</span><span class='v'>"+(comp.solicitante||"")+"</span></div>"
+    +"<div class='fila'><span class='l'>RECIBIÓ:</span><span class='v'>"+(comp.recibidoPor||"")+"</span></div>"
     +"<div class='fila'><span class='l'>PROVEEDOR:</span><span class='v' style='font-weight:700;'>"+comp.proveedor.toUpperCase()+"</span></div>"
+    +ofRefFila({oc:comp.ordFolio,req:comp.reqFolio})
     +"</div>"
     +"<p class='declaratoria'>En la ciudad de Tlacotalpan, Veracruz, siendo las "+(comp.horaRecepcion||"_____")+" horas del día "+fechaDoc
-    +", los suscritos hacemos constar que se recibió a conformidad la mercancía y/o servicios descritos a continuación"
+    +", los suscritos hacemos constar que "+(esServ?"se recibieron a entera conformidad los servicios descritos":"se recibió a conformidad la mercancía descrita")+" a continuación"
     +", correspondientes a la Orden de Compra <b>"+comp.ordFolio+"</b>"
     +", por parte del proveedor <b>"+comp.proveedor.toUpperCase()+"</b>.</p>"
     +(comp.observaciones?"<div class='obs'><label>Observaciones</label>"+comp.observaciones+"</div>":"")
-    +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:6px;'>Relación de bienes o servicios recibidos:</div>"
+    +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:6px;'>Relación de "+(esServ?"servicios":"bienes")+" recibidos:</div>"
     +"<table class='of-tabla'><thead><tr>"
     +"<th style='width:80px;'>Cant. Recibida</th>"
-    +"<th style='width:90px;'>Referencia</th>"
+    +"<th style='width:90px;'>Cant. Pedida</th>"
     +"<th style='width:56px;'>U.M.</th>"
     +"<th style='text-align:left;'>Descripción</th>"
     +"</tr></thead><tbody>"+ph+"</tbody></table>"
@@ -13941,7 +13990,7 @@ function compBuildActa(comp,ord){
     +"<div><div class='of-flbl'>Autoriza</div>"+ofFirma("ING. CHRISTIAN ROMERO PEREZ","PRESIDENTE MUNICIPAL")+"</div>"
     +"</div>"))
     +ofFolioPie(folioDoc)
-    +"</body></html>";
+    +"</body></html>");
 }
 
 // ── ENTREGABLE 3 (V361): RESGUARDO DE BIENES MUEBLES ──
@@ -14001,17 +14050,17 @@ function compBuildResguardo(comp,ord){
   });
   if(!n) filas="<tr><td colspan='7' style='text-align:center;padding:10px;'>Ningún bien de esta recepción llega a "+um.n+" UMA ("+f(um.min)+") por pieza</td></tr>";
   var extras=ofCSS()+".declaratoria{font-size:10.5px;color:#111;line-height:1.6;margin:10px 0 12px;text-align:justify;}";
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Resguardo de Bienes Muebles "+folioDoc+"</title>"
+  return ofDiseno("B","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Resguardo de Bienes Muebles "+folioDoc+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
     +ofHdr("RESGUARDO DE BIENES MUEBLES")
     +"<div class='of-ds'>"
     +"<div class='fila'><span class='l'>FECHA:</span><span class='v'>"+fechaDoc+"</span>"
-    +"<span class='der'><span class='lder'>OC</span><span class='of-box'>"+hiEsc(comp.ordFolio||"")+"</span></span></div>"
+    +"<span class='der'><span class='lder'>FACTURA</span><span class='of-box' style='font-size:9px;'>"+(hiEsc(facTxt)||"&nbsp;")+"</span></span></div>"
     +"<div class='fila'><span class='l'>ÁREA:</span><span class='v'>"+hiEsc(comp.area||"")+"</span>"
-    +"<span class='der'><span class='lder'>VALE</span><span class='of-box'>"+hiEsc(comp.folioVale||"&nbsp;")+"</span></span></div>"
-    +"<div class='fila'><span class='l'>RESPONSABLE:</span><span class='v'>"+hiEsc(comp.solicitante||"")+"</span>"
-    +"<span class='der'><span class='lder'>FACTURA</span><span class='of-box' style='font-size:9px;'>"+hiEsc(facTxt||"&nbsp;")+"</span></span></div>"
+    +"<span class='der'><span class='lder'>FONDO</span><span class='of-box'>"+(hiEsc(comp.fondo||(ord&&ord.fondo)||"")||"&nbsp;")+"</span></span></div>"
+    +"<div class='fila'><span class='l'>RESPONSABLE:</span><span class='v'>"+hiEsc(comp.solicitante||"")+"</span></div>"
     +"<div class='fila'><span class='l'>PROVEEDOR:</span><span class='v'>"+hiEsc(String(comp.proveedor||"").toUpperCase())+"</span></div>"
+    +ofRefFila({oc:comp.ordFolio,req:comp.reqFolio,doc:recFV(comp)})
     +"</div>"
     +"<table class='of-tabla'><thead><tr>"
     +"<th>No.</th><th>Cant.</th><th style='text-align:left;'>Descripción (marca, modelo, serie)</th><th style='text-align:left;'>Ubicación / uso</th>"
@@ -14026,7 +14075,7 @@ function compBuildResguardo(comp,ord){
     +"<div class='of-flbl' style='margin-top:18px;'>FIRMA DEL RESGUARDANTE</div>"
     +"<div style='width:55%;margin:14px auto 0;'><div class='of-flbl'>Titular del área</div>"+ofFirma(comp.solicitante,cargoFirma(comp.solicitante,comp.area))+"</div>"
     +ofFolioPie(folioDoc)
-    +"</body></html>";
+    +"</body></html>");
 }
 
 function compImprimirVale(ordId){
@@ -14205,7 +14254,7 @@ function rCompFacturas(){
     var est = ord2.factura ? 'COMPROBADO' : 'PENDIENTE';
     return '<tr>'
       +'<td><b style="color:var(--vino);cursor:pointer;text-decoration:underline;" onclick="compVerDesdeComp(\''+c.id+'\')">'+ c.ordFolio+'</b></td>'
-      +'<td style="font-size:11px;">'+(c.folioVale||'—')+'<br><span style="color:var(--text3);">'+(c.folioActa||'')+'</span></td>'
+      +'<td style="font-size:11px;">'+(recFV(c)||'—')+'<br><span style="color:var(--text3);">'+(recFA(c)||'')+'</span></td>'
       +'<td>'+(c.fechaRecepcion||'—')+'</td>'
       +'<td style="font-size:11px;">'+(c.area||'—')+'</td>'
       +'<td style="font-size:11px;font-weight:600;">'+(sProv(c.proveedor)||'—')+'</td>' // V345
@@ -14234,7 +14283,7 @@ function rCompFotos(){
     var nFotos = ((ordsMap[c.ordId]||{}).fotos||[]).length;
     return '<tr>'
       +'<td><b style="color:var(--vino);cursor:pointer;text-decoration:underline;" onclick="compVerDesdeComp(\''+c.id+'\')">'+ c.ordFolio+'</b></td>'
-      +'<td style="font-size:11px;">'+(c.folioVale||'—')+'<br><span style="color:var(--text3);">'+(c.folioActa||'')+'</span></td>'
+      +'<td style="font-size:11px;">'+(recFV(c)||'—')+'<br><span style="color:var(--text3);">'+(recFA(c)||'')+'</span></td>'
       +'<td>'+(c.fechaRecepcion||'—')+'</td>'
       +'<td style="font-size:11px;">'+(c.area||'—')+'</td>'
       +'<td style="font-size:11px;font-weight:600;">'+(sProv(c.proveedor)||'—')+'</td>' // V345
@@ -14261,8 +14310,8 @@ function rCompBitacora(){
     var nBit = bits.filter(function(b){return b.compId===c.id;}).length;
     return '<tr>'
       +'<td><b style="color:var(--vino);cursor:pointer;text-decoration:underline;" onclick="compVerDesdeComp(\''+c.id+'\')">'+ c.ordFolio+'</b></td>'
-      +'<td style="font-size:11px;">'+(c.folioVale||'—')+'</td>'
-      +'<td style="font-size:11px;">'+(c.folioActa||'—')+'</td>'
+      +'<td style="font-size:11px;">'+(recFV(c)||'—')+'</td>'
+      +'<td style="font-size:11px;">'+(recFA(c)||'—')+'</td>'
       +'<td style="font-size:11px;">'+(c.area||'—')+'</td>'
       +'<td style="font-size:11px;font-weight:600;">'+(sProv(c.proveedor)||'—')+'</td>' // V345
       +'<td style="text-align:center;">'+(nBit>0?'<span class="sb sc">'+nBit+' reg.</span>':'<span style="color:var(--text3);">—</span>')+'</td>'
@@ -14281,7 +14330,7 @@ function rCompOtros(){
     var nOtros = ((ordsMap[c.ordId]||{}).otrosDocs||[]).length;
     return '<tr>'
       +'<td><b style="color:var(--vino);cursor:pointer;text-decoration:underline;" onclick="compVerDesdeComp(\''+c.id+'\')">'+ c.ordFolio+'</b></td>'
-      +'<td style="font-size:11px;">'+(c.folioVale||'—')+'<br><span style="color:var(--text3);">'+(c.folioActa||'')+'</span></td>'
+      +'<td style="font-size:11px;">'+(recFV(c)||'—')+'<br><span style="color:var(--text3);">'+(recFA(c)||'')+'</span></td>'
       +'<td style="font-size:11px;">'+(c.area||'—')+'</td>'
       +'<td style="font-size:11px;font-weight:600;">'+(sProv(c.proveedor)||'—')+'</td>' // V345
       +'<td style="text-align:center;">'+(nOtros>0?'<span class="sb sc">'+nOtros+' docs</span>':'<span style="color:var(--text3);">—</span>')+'</td>'
@@ -14325,8 +14374,8 @@ function compAbrirUnif(compId, tabInicial){
     +'<button class="mo-close" onclick="cm(\'m-comp-unif\')">✕ Cancelar</button>';
   document.getElementById('m-comp-unif-info').innerHTML =
     '<b>OC:</b> '+c.ordFolio
-    +' &nbsp;|&nbsp; <b>Vale:</b> '+(c.folioVale||'—')
-    +' &nbsp;|&nbsp; <b>Acta:</b> '+(c.folioActa||'—')
+    +' &nbsp;|&nbsp; <b>Vale:</b> '+(recFV(c)||'—')
+    +' &nbsp;|&nbsp; <b>Acta:</b> '+(recFA(c)||'—')
     +' &nbsp;|&nbsp; <b>Proveedor:</b> '+(sProv(c.proveedor)||'—')
     +' &nbsp;|&nbsp; <b>Área:</b> '+(c.area||'—');
   // Precargar datos existentes — factura, fotos y otros se leen desde la OC
@@ -14469,10 +14518,10 @@ function compCargarBitacora(compId){
   tbody.innerHTML = '';
   // Mostrar referencia al vale/acta
   var refInfo = document.getElementById('bit-ref-info');
-  if(c && (c.folioVale||c.folioActa)){
+  if(c && (recFV(c)||recFA(c))){
     refInfo.style.display = 'block';
-    refInfo.innerHTML = '<b>Referencia:</b> Vale <b>'+(c.folioVale||'—')+'</b>'
-      +' &nbsp;|&nbsp; Acta <b>'+(c.folioActa||'—')+'</b>'
+    refInfo.innerHTML = '<b>Referencia:</b> Vale <b>'+(recFV(c)||'—')+'</b>'
+      +' &nbsp;|&nbsp; Acta <b>'+(recFA(c)||'—')+'</b>'
       +' &nbsp;|&nbsp; Proveedor: <b>'+(sProv(c.proveedor)||'—')+'</b>';
   }
   var prods = c ? (c.productosRecibidos||c.productos||[]) : [];
@@ -14930,12 +14979,12 @@ function compBuildBitacoraApl(comp,ord,bits){
   var filas=bits.map(function(b,i){
     return "<tr>"
       +"<td style='text-align:center;width:26px;'>"+(i+1)+"</td>"
-      +"<td style='text-align:center;width:70px;'>"+(b.fecha||"")+"</td>"
-      +"<td>"+(b.desc||"")+"</td>"
-      +"<td style='text-align:center;width:60px;font-weight:700;'>"+(b.cantAplicada||"")+"</td>"
-      +"<td style='width:120px;'>"+(b.actividad||"")+"</td>"
-      +"<td style='width:100px;'>"+(b.ubicacion||"")+"</td>"
-      +"<td style='width:80px;'>"+(b.colonia||"")+"</td>"
+      +"<td style='text-align:center;width:66px;white-space:nowrap;'>"+String(b.fecha||"").replace(/^\d\d(\d\d)-(\d\d)-(\d\d)$/,"$3/$2/$1")+"</td>"
+      +"<td style='width:140px;'>"+(b.desc||"")+"</td>"
+      +"<td style='text-align:center;width:66px;font-weight:700;'>"+(b.cantAplicada||"")+"</td>"
+      +"<td>"+(b.actividad||"")+"</td>"
+      +"<td style='width:112px;'>"+(b.ubicacion||"")+"</td>"
+      +"<td style='width:98px;'>"+(b.colonia||"")+"</td>"
       +"</tr>";
   }).join("");
   var vacias=Math.max(2,8-bits.length);
@@ -14943,7 +14992,7 @@ function compBuildBitacoraApl(comp,ord,bits){
     filas+="<tr><td style='height:16px;'>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>";
   }
   var extras=ofCSS();
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Bitacora de Actividades "+folioDoc+"</title>"
+  return ofDiseno("C","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Bitacora de Actividades "+folioDoc+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
     +ofHdr("BITÁCORA DE ACTIVIDADES")
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:8px;'>Datos de la solicitud:</div>"
@@ -14953,15 +15002,15 @@ function compBuildBitacoraApl(comp,ord,bits){
     +"<span class='der'><span class='lder'>FONDO</span><span class='of-box'>"+(fondo||"&nbsp;")+"</span></span></div>"
     +"<div class='fila'><span class='l'>RESPONSABLE:</span><span class='v'>"+(comp.solicitante||"")+"</span>"
     +"<span class='der'><span class='lder'>PROGRAMA</span><span class='of-box' style='font-weight:600;font-size:9px;'>"+(programa||"&nbsp;")+"</span></span></div>"
-    +"<div style='font-size:8.5px;color:#6b7280;margin-top:2px;'>Orden de Compra: "+(comp.ordFolio||"—")+(comp.reqFolio?" · Requisición: "+comp.reqFolio:"")+"</div>"
+    +ofRefFila({oc:comp.ordFolio,req:comp.reqFolio,doc:comp.folioVale})
     +"</div>"
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:6px;'>Detalle de actividades de aplicación:</div>"
     +"<table class='of-tabla'><thead><tr>"
     +"<th>No.</th><th>Fecha</th><th style='text-align:left;'>Producto / Material</th><th>Cant. aplicada</th>"
-    +"<th style='text-align:left;'>Actividad</th><th style='text-align:left;'>Ubicación</th><th style='text-align:left;'>Colonia</th>"
+    +"<th style='text-align:left;'>Actividad</th><th style='text-align:left;'>Ubicación</th><th style='text-align:left;'>Colonia / Localidad</th>"
     +"</tr></thead><tbody>"+filas+"</tbody></table>"
     +"<div class='of-flbl' style='margin-top:14px;'>FIRMAS DE CONTROL</div>"
-    +(firAplica(comp.fechaRecepcion)?firBloque("BITACORA",comp.fechaRecepcion,{director:comp.solicitante,area:comp.area}):( // V373: firmas 2027 del catálogo
+    +(firAplica(comp.fechaRecepcion)?firBloque("BITACORA_ACT",comp.fechaRecepcion,{director:comp.solicitante,area:comp.area}):( // V373: firmas 2027 del catálogo
     "<div class='of-fila2' style='margin-top:10px;'>"
     +"<div><div class='of-flbl'>Solicita</div>"+ofFirma(comp.solicitante,cargoFirma(comp.solicitante,comp.area))+"</div>"
     +"<div><div class='of-flbl'>Revisa</div>"+ofFirma("LIC. ERÉNDIRA SALGADO CARRIÓN","TITULAR DEL ÓRGANO INTERNO DE CONTROL")+"</div>"
@@ -14971,7 +15020,7 @@ function compBuildBitacoraApl(comp,ord,bits){
     +"<div><div class='of-flbl'>Autoriza</div>"+ofFirma("ING. CHRISTIAN ROMERO PEREZ","PRESIDENTE MUNICIPAL")+"</div>"
     +"</div>"))
     +ofFolioPie(folioDoc)
-    +"</body></html>";
+    +"</body></html>");
 }
 
 function compGuardarOtros(){
@@ -15687,7 +15736,7 @@ function adqBuildPrint(ord){
     filas+="<tr><td style='height:16px;'>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>";
   }
   var extras=ofCSS();
-  return"<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Orden de Compra "+ord.folio+"</title>"
+  return ofDiseno("C","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Orden de Compra "+ord.folio+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
     +ofHdr("ORDEN DE COMPRA")
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:8px;'>Datos de la orden:</div>"
@@ -15698,8 +15747,8 @@ function adqBuildPrint(ord){
     +"<span class='der'><span class='lder'>FONDO</span><span class='of-box'>"+(ord.fondo||"&nbsp;")+"</span></span></div>"
     +"<div class='fila'><span class='l'>RESPONSABLE:</span><span class='v'>"+(ord.solicitante||"")+"</span>"
     +"<span class='der'><span class='lder'>PROGRAMA</span><span class='of-box' style='font-weight:600;font-size:9px;'>"+(ord.programa||"&nbsp;")+"</span></span></div>"
-    +"<div class='fila'><span class='l'>PROVEEDOR:</span><span class='v' style='font-weight:700;'>"+ord.proveedor.toUpperCase()+"</span>"
-    +"<span class='der' style='font-size:10px;'><span class='lder'>REQ: </span>"+(ord.reqFolio||"")+"</span></div>"
+    +"<div class='fila'><span class='l'>PROVEEDOR:</span><span class='v' style='font-weight:700;'>"+ord.proveedor.toUpperCase()+"</span></div>"
+    +ofRefFila({req:ord.reqFolio})
     +"</div>"
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin-bottom:6px;'>Detalle de bienes o servicios:</div>"
     +"<table class='of-tabla'><thead><tr>"
@@ -15720,7 +15769,7 @@ function adqBuildPrint(ord){
     +"<div><div class='of-flbl'>Autoriza</div>"+ofFirma("ING. CHRISTIAN ROMERO PEREZ","PRESIDENTE MUNICIPAL")+"</div>"
     +"</div>"))
     +ofFolioPie(ord.folio)
-    +"</body></html>";
+    +"</body></html>");
 }
 
 
@@ -16007,57 +16056,152 @@ function tiposActualizarSelect(){
 // se reemplazan al importar el catálogo real. Nada se borra: se desactiva.
 // Se guarda en localStorage "egresos_partidas" y en Supabase (tabla
 // partidas, una lista por municipio).
+// V375: partidas de EGRESOS usadas en 2026 (reporte de SIGMAVER por programas), revisadas por Erendira el
+// 28 dic 2026. Quedan provisionales solo las 7 que no tuvieron uso.
 var PARTIDAS_ANEXO_A=[
-  ["154__","PRESTACIONES CONTRACTUALES"],
-  ["211__","MATERIALES, ÚTILES Y EQUIPOS MENORES DE OFICINA"],
-  ["214__","MATERIALES, ÚTILES Y EQUIPOS MENORES DE TECNOLOGÍAS DE LA INFORMACIÓN"],
-  ["215__","MATERIAL IMPRESO E INFORMACIÓN DIGITAL"],
-  ["216__","MATERIAL DE LIMPIEZA"],
-  ["217__","MATERIALES Y ÚTILES DE ENSEÑANZA"],
-  ["221__","PRODUCTOS ALIMENTICIOS PARA PERSONAS"],
-  ["242__","CEMENTO Y PRODUCTOS DE CONCRETO"],
+  ["11101","DIETAS"],
+  ["11301","SUELDOS Y SALARIOS"],
+  ["11302","SOBRESUELDO, JERARQUIZACIÓN TERCIARIA POLICIAL"],
+  ["12201","SUELDOS BASE AL PERSONAL EVENTUAL"],
+  ["13101","QUINQUENIOS"],
+  ["13202","GRATIFICACIÓN ANUAL"],
+  ["13203","PRIMA VACACIONAL"],
+  ["13206","AGUINALDO I"],
+  ["13401","COMPENSACIÓN FIJA"],
+  ["13402","COMPENSACIÓN ADMINISTRATIVA"],
+  ["14104","SEGURO DE VIDA Y PAGO DE MARCHA"],
+  ["14105","INSTITUTO DE PENSIONES DEL ESTADO IPE"],
+  ["15201","INDEMNIZACIONES"],
+  ["15203","VACACIONES NO DISFRUTADAS POR FINIQUITO"],
+  ["15305","PRIMA DE ANTIGÜEDAD"],
+  ["15401","AYUDA PARA PASAJES"],
+  ["15404","DESPENSA"],
+  ["15417","PAGO DEL DÍA DE LAS MADRES"],
+  ["15433","ESTÍMULO DIA DEL PADRE"],
+  ["15436","OTRAS PRESTACIONES CONTRACTUALES"],
+  ["15445","DÍA DE LA SECRETARIA"],
+  ["15901","OTRAS PRESTACIONES SOCIALES Y ECONÓMICAS"],
+  ["17101","ESTÍMULO POR ANTIGÜEDAD"],
+  ["21101","MATERIALES, ÚTILES Y EQUIPOS MENORES DE OFICINA"],
+  ["21201","MATERIALES Y ÚTILES DE IMPRESIÓN Y REPRODUCCIÓN"],
+  ["21202","MATERIAL DE FOTOGRAFÍA"],
+  ["21401","MATERIALES, ÚTILES Y EQUIPOS MENORES DE TECNOLOGÍAS DE LA INFORMACIÓN Y COMUNICACIONES"],
+  ["21501","MATERIAL IMPRESO E INFORMACIÓN DIGITAL"],
+  ["21601","MATERIAL DE LIMPIEZA"],
+  ["21701","MATERIAL DIDÁCTICO"],
+  ["21801","MATERIALES PARA EL REGISTRO E IDENTIFICACIÓN DE BIENES Y PERSONAS"],
+  ["22101","PRODUCTOS ALIMENTICIOS PARA PERSONAS DERIVADO DE LA EJECUCIÓN DE PROGRAMAS INSTITUCIONALES"],
+  ["22102","PRODUCTOS ALIMENTICIOS PARA PERSONAS DERIVADO DE LA PRESTACIÓN DE SERVICIOS PÚBLICOS EN INSTALACIONES PROPIAS"],
+  ["22104","PRODUCTOS ALIMENTICIOS PARA EL PERSONAL DERIVADO DE ACTIVIDADES EXTRAORDINARIAS"],
+  ["22201","PRODUCTOS ALIMENTICIOS PARA ANIMALES"],
+  ["22301","UTENSILIOS PARA EL SERVICIO DE ALIMENTACIÓN"],
+  ["23401","COMBUSTIBLES, LUBRICANTES, ADITIVOS, CARBÓN Y SUS DERIVADOS ADQUIRIDOS COMO MATERIA PRIMA"],
+  ["24101","PRODUCTOS MINERALES NO METÁLICOS"],
+  ["24201","CEMENTO Y PRODUCTOS DE CONCRETO"],
+  ["24301","CAL, YESO Y PRODUCTOS DE YESO"],
   ["24401","MADERA Y PRODUCTOS DE MADERA"],
-  ["246__","MATERIAL ELÉCTRICO Y ELECTRÓNICO"],
-  ["247__","ARTÍCULOS METÁLICOS PARA LA CONSTRUCCIÓN"],
-  ["249__","OTROS MATERIALES Y ARTÍCULOS DE CONSTRUCCIÓN Y REPARACIÓN"],
-  ["252__","FERTILIZANTES, PESTICIDAS Y OTROS AGROQUÍMICOS"],
-  ["253__","MEDICINAS Y PRODUCTOS FARMACÉUTICOS"],
+  ["24601","MATERIAL ELÉCTRICO Y ELECTRÓNICO"],
+  ["24701","ARTÍCULOS METÁLICOS PARA LA CONSTRUCCIÓN"],
+  ["24801","PLANTAS DE ORNATO"],
+  ["24802","DIVERSOS MATERIALES Y ARTÍCULOS DE CONSTRUCCIÓN Y REPARACIÓN"],
+  ["24901","PINTURAS"],
+  ["24909","OTROS MATERIALES Y ARTÍCULOS"],
+  ["25201","FERTILIZANTES, PESTICIDAS Y OTROS AGROQUÍMICOS"],
+  ["25301","MEDICINAS Y PRODUCTOS FARMACÉUTICOS"],
+  ["25401","MATERIALES, ACCESORIOS Y SUMINISTROS MÉDICOS"],
+  ["25901","OTROS PRODUCTOS QUÍMICOS"],
+  ["26101","COMBUSTIBLES, LUBRICANTES Y ADITIVOS PARA PROGRAMAS DE SEGURIDAD PÚBLICA"],
+  ["26102","COMBUSTIBLES, LUBRICANTES Y ADITIVOS PARA SERVICIOS PÚBLICOS Y LA OPERACIÓN DE PROGRAMAS PÚBLICOS"],
   ["26103","COMBUSTIBLES, LUBRICANTES Y ADITIVOS PARA SERVICIOS ADMINISTRATIVOS"],
-  ["271__","VESTUARIO Y UNIFORMES"],
-  ["273__","ARTÍCULOS DEPORTIVOS"],
-  ["291__","HERRAMIENTAS MENORES"],
-  ["294__","REFACCIONES Y ACCESORIOS MENORES DE EQUIPO DE CÓMPUTO"],
-  ["296__","REFACCIONES Y ACCESORIOS MENORES DE EQUIPO DE TRANSPORTE"],
-  ["311__","ENERGÍA ELÉCTRICA"],
-  ["313__","AGUA"],
+  ["27101","VESTUARIOS Y UNIFORMES"],
+  ["27201","PRENDAS DE SEGURIDAD Y PROTECCIÓN PERSONAL"],
+  ["27301","ARTÍCULOS DEPORTIVOS"],
+  ["27401","PRODUCTOS TEXTILES"],
+  ["28201","MATERIALES DE SEGURIDAD PÚBLICA"],
+  ["29101","HERRAMIENTAS MENORES"],
+  ["29401","REFACCIONES Y ACCESORIOS MENORES DE EQUIPO DE CÓMPUTO Y TECNOLOGÍAS DE LA INFORMACIÓN"],
+  ["29601","REFACCIONES Y ACCESORIOS MENORES DE EQUIPO DE TRANSPORTE"],
+  ["29801","REFACCIONES Y ACCESORIOS MENORES DE MAQUINARIA Y OTROS EQUIPOS"],
+  ["29901","REFACCIONES Y ACCESORIOS MENORES OTROS BIENES MUEBLES"],
+  ["31101","ENERGÍA ELÉCTRICA"],
+  ["31102","ALUMBRADO PÚBLICO"],
+  ["31201","GAS"],
+  ["31301","AGUA"],
   ["31401","TELEFONÍA TRADICIONAL"],
-  ["317__","SERVICIOS DE ACCESO A INTERNET"],
+  ["31701","SERVICIOS DE ACCESO DE INTERNET, REDES Y PROCESAMIENTO DE INFORMACIÓN"],
+  ["31801","SERVICIOS POSTALES"],
+  ["31803","SERVICIO DE MENSAJERÍA"],
+  ["31901","SERVICIOS INTEGRALES Y OTROS SERVICIOS"],
+  ["32101","ARRENDAMIENTO DE TERRENOS"],
   ["322__","ARRENDAMIENTO DE EDIFICIOS"],
-  ["329__","OTROS ARRENDAMIENTOS"],
-  ["336__","SERVICIOS DE APOYO ADMINISTRATIVO, FOTOCOPIADO E IMPRESIÓN"],
-  ["347__","FLETES Y MANIOBRAS"], // V361 (H8)
-  ["351__","CONSERVACIÓN Y MANTENIMIENTO MENOR DE INMUEBLES"],
-  ["353__","INSTALACIÓN, REPARACIÓN Y MANTENIMIENTO DE EQUIPO DE CÓMPUTO"],
+  ["32301","ARRENDAMIENTO DE EQUIPO Y BIENES INFORMÁTICOS"],
+  ["32302","ARRENDAMIENTO DE EQUIPO DE FOTOCOPIADO"],
+  ["32502","ARRENDAMIENTO DE EQUIPO DE TRANSPORTE PARA SERVICIOS Y OPERACIÓN DE PROGRAMAS PÚBLICOS"],
+  ["32504","ARRENDAMIENTO DE EQUIPO DE TRANSPORTE PARA DESASTRES NATURALES"],
+  ["32601","ARRENDAMIENTO DE MAQUINARIA, OTROS EQUIPOS Y HERRAMIENTAS"],
+  ["32901","OTROS ARRENDAMIENTOS"],
+  ["33101","SERVICIOS LEGALES, DE CONTABILIDAD, AUDITORÍA Y RELACIONADOS"],
+  ["33301","SERVICIOS DE CONSULTORÍA ADMINISTRATIVA, PROCESOS, TÉCNICA Y EN TECNOLOGÍAS DE LA INFORMACIÓN"],
+  ["33401","SERVICIOS DE CAPACITACIÓN INTERNA"],
+  ["33501","SERVICIOS DE INVESTIGACIÓN CIENTÍFICA Y DESARROLLO"],
+  ["33601","SERVICIOS DE APOYO ADMINISTRATIVO, TRADUCCIÓN, FOTOCOPIADO E IMPRESIÓN"],
+  ["33701","SERVICIOS DE PROTECCIÓN Y SEGURIDAD"],
+  ["33901","SERVICIOS PROFESIONALES, CIENTÍFICOS Y TÉCNICOS INTEGRALES"],
+  ["34101","SERVICIOS BANCARIOS Y FINANCIEROS"],
+  ["34102","INTERESES Y COMISIONES"],
+  ["34401","SEGUROS DE RESPONSABILIDAD PATRIMONIAL Y FIANZAS"],
+  ["34501","SEGURO DE BIENES PATRIMONIALES"],
+  ["34701","FLETES Y MANIOBRAS"],
+  ["35101","CONSERVACIÓN Y MANTENIMIENTO MENOR DE INMUEBLES (EDIFICIOS PÚBLICOS)"],
+  ["35201","INSTALACIÓN, REPARACIÓN Y MANTENIMIENTO DE MOBILIARIO Y EQUIPO DE ADMINISTRACIÓN, EDUCACIONAL Y RECREATIVO"],
+  ["35202","CONSERVACIÓN Y MANTENIMIENTO DE OTROS"],
+  ["35301","INSTALACIÓN, REPARACIÓN Y MANTENIMIENTO DE EQUIPO DE CÓMPUTO Y TECNOLOGÍA DE LA INFORMACIÓN"],
+  ["35501","CONSERVACIÓN Y MANTENIMIENTO DE VEHÍCULOS ADSCRITOS A PROGRAMAS DE SEGURIDAD PÚBLICA"],
+  ["35502","CONSERVACIÓN Y MANTENIMIENTO DE VEHÍCULOS ADSCRITOS A SERVICIOS Y OPERACIÓN DE PROGRAMAS PÚBLICOS"],
   ["35503","CONSERVACIÓN Y MANTENIMIENTO DE VEHÍCULOS ADSCRITOS A SERVICIOS ADMINISTRATIVOS"],
-  ["357__","INSTALACIÓN, REPARACIÓN Y MANTENIMIENTO DE MAQUINARIA Y EQUIPO"],
-  ["358__","SERVICIOS DE LIMPIEZA Y MANEJO DE DESECHOS"],
-  ["359__","SERVICIOS DE JARDINERÍA Y FUMIGACIÓN"],
-  ["361__","DIFUSIÓN POR RADIO, TELEVISIÓN Y OTROS MEDIOS"],
+  ["35701","INSTALACIÓN, REPARACIÓN Y MANTENIMIENTO DE MAQUINARIA, OTROS EQUIPOS Y HERRAMIENTA"],
+  ["35801","SERVICIOS DE LIMPIEZA Y MANEJO DE DESECHOS"],
+  ["35901","SERVICIOS DE JARDINERÍA Y FUMIGACIÓN"],
+  ["36101","PUBLICACIONES OFICIALES PARA DIFUSIÓN E INFORMACIÓN"],
+  ["36103","OTROS GASTOS DE PUBLICACIÓN, DIFUSIÓN E INFORMACIÓN"],
+  ["36104","IMPRESIONES"],
+  ["36105","DIFUSIÓN DE MENSAJES SOBRE PROGRAMAS Y ACTIVIDADES GUBERNAMENTALES"],
+  ["36601","SERVICIO DE CREACIÓN Y DIFUSIÓN DE CONTENIDO EXCLUSIVAMENTE A TRAVÉS DE INTERNET"],
   ["37501","VIÁTICOS NACIONALES A SERVIDORES PÚBLICOS"],
-  ["379__","OTROS SERVICIOS DE TRASLADO Y HOSPEDAJE"],
+  ["37901","OTROS SERVICIOS DE TRASLADO Y HOSPEDAJE"],
+  ["38101","ATENCIÓN A VISITANTES"],
   ["38202","ACTIVIDADES CÍVICAS Y FESTIVIDADES"],
   ["383__","CONGRESOS Y CONVENCIONES"],
-  ["392__","IMPUESTOS Y DERECHOS"],
+  ["39201","IMPUESTOS Y DERECHOS"],
   ["395__","PENAS, MULTAS, ACCESORIOS Y ACTUALIZACIONES"],
+  ["39801","IMPUESTOS SOBRE NÓMINAS Y OTROS QUE SE DERIVEN DE UNA RELACIÓN LABORAL"],
+  ["39802","FOMENTO A LA EDUCACIÓN"],
+  ["39902","OTROS SERVICIOS GENERALES"],
+  ["44102","SERVICIOS MÉDICOS"],
   ["44109","OTRAS AYUDAS SOCIALES"],
+  ["44302","AYUDAS SOCIALES A INSTITUCIONES DE ENSEÑANZA RECURSOS FEDERALES"],
   ["445__","AYUDAS SOCIALES A INSTITUCIONES SIN FINES DE LUCRO"],
   ["448__","AYUDAS POR DESASTRES NATURALES Y OTROS SINIESTROS"],
-  ["511__","MUEBLES DE OFICINA Y ESTANTERÍA"],
-  ["515__","EQUIPO DE CÓMPUTO Y DE TECNOLOGÍAS DE LA INFORMACIÓN"],
+  ["51101","MUEBLES DE OFICINA Y ESTANTERÍA"],
+  ["51501","BIENES INFORMÁTICOS"],
   ["521__","EQUIPOS Y APARATOS AUDIOVISUALES"],
-  ["541__","VEHÍCULOS Y EQUIPO TERRESTRE"],
+  ["53101","EQUIPO MÉDICO Y DE LABORATORIO"],
+  ["54101","VEHÍCULOS Y EQUIPO TERRESTRES, PARA LA EJECUCIÓN DE PROGRAMAS DE SEGURIDAD PÚBLICA"],
+  ["54201","CARROCERÍAS Y REMOLQUES PARA PROGRAMAS DE SEGURIDAD PÚBLICA"],
+  ["56101","MAQUINARIA Y EQUIPO AGROPECUARIO"],
+  ["56201","MAQUINARIA Y EQUIPO INDUSTRIAL"],
+  ["56401","SISTEMAS DE AIRE ACONDICIONADO, CALEFACCIÓN Y DE REFRIGERACIÓN INDUSTRIAL Y COMERCIAL"],
   ["565__","EQUIPO DE COMUNICACIÓN Y TELECOMUNICACIÓN"],
-  ["567__","HERRAMIENTAS Y MÁQUINAS-HERRAMIENTA"]
+  ["56601","EQUIPOS DE GENERACIÓN ELÉCTRICA, APARATOS Y ACCESORIOS ELÉCTRICOS"],
+  ["56701","MAQUINARIA Y EQUIPO PARA TALLERES"],
+  ["56702","HERRAMIENTAS Y MÁQUINAS-HERRAMIENTA"],
+  ["61101","CONSTRUCCIÓN DE OBRAS DE EDIFICACIÓN HABITACIONAL EN PROCESO"],
+  ["61201","CONSTRUCCIÓN DE OBRAS EN EDIFICACIÓN NO HABITACIONAL EN PROCESO"],
+  ["61202","MANTENIMIENTO Y REHABILITACIÓN DE OBRAS EN EDIFICACIONES NO HABITACIONALES EN PROCESO"],
+  ["61401","DIVISIÓN DE TERRENOS Y CONSTRUCCIÓN DE OBRAS DE URBANIZACIÓN EN PROCESO"],
+  ["61402","MANTENIMIENTO Y REHABILITACIÓN DE OBRAS DE URBANIZACIÓN EN PROCESO"],
+  ["61502","MANTENIMIENTO Y REHABILITACIÓN DE OBRAS EN VÍAS DE COMUNICACIÓN EN PROCESO"],
+  ["63101","ESTUDIOS, FORMULACIÓN Y EVALUACIÓN DE PROYECTOS"]
 ];
 var CAPITULOS_COG={"1000":"SERVICIOS PERSONALES","2000":"MATERIALES Y SUMINISTROS","3000":"SERVICIOS GENERALES","4000":"TRANSFERENCIAS, ASIGNACIONES, SUBSIDIOS Y OTRAS AYUDAS","5000":"BIENES MUEBLES, INMUEBLES E INTANGIBLES","6000":"INVERSIÓN PÚBLICA","7000":"INVERSIONES FINANCIERAS Y OTRAS PROVISIONES","8000":"PARTICIPACIONES Y APORTACIONES","9000":"DEUDA PÚBLICA"};
 
@@ -16069,6 +16213,17 @@ function partNueva(clave,nombre){
 }
 function getPartidas(){
   return lsGet("egresos_partidas", PARTIDAS_ANEXO_A.map(function(p){return partNueva(p[0],p[1]);}));
+}
+// V375: agrega a la lista de la nube las partidas 2027 que le falten y desactiva la provisional que cada una sustituye.
+// No borra ni reactiva nada; devuelve solo lo que cambió.
+function partCompletar(lista){
+  var hay={}, cambios=[]; lista.forEach(function(p){hay[p.clave]=1;});
+  PARTIDAS_ANEXO_A.forEach(function(b){
+    if(hay[b[0]]||partEsProvisional(b[0])) return;
+    var p=partNueva(b[0],b[1]); lista.push(p); cambios.push(p);
+    cambios=cambios.concat(partReemplazarProvisional(lista,b[0]));
+  });
+  return cambios;
 }
 function setPartidas(d){ lsSet("egresos_partidas",d); }
 async function subirPartidas(filas){
@@ -16965,6 +17120,8 @@ function firBloque(formato,fecha,c){
     ACTA:[["Entrega",{nombre:c.proveedor||"",cargo:"PROVEEDOR"}],["Recibe",{nombre:dir.nombre,cargo:dir.cargo+"<br>ADMINISTRADOR DEL CONTRATO"}],["Testigo","oficial"]],
     EVIDENCIA:[["Elabora",dir],["Vo. Bo.","oficial"]],
     BITACORA:[["Solicita",dir],["Vo. Bo.","oficial"]],
+    BITACORA_ACT:[["Realiza",dir],["Vo. Bo.","oficial"]],
+    VIATICOS:[["Comisionado",dir],["Recibe","tesorera"]],
     COMBUSTIBLE:[["Operador",{nombre:"",cargo:"OPERADOR"}],["Director del área",{nombre:"",cargo:"DIRECTOR DEL ÁREA"}]],
     OP:[["Elabora","tesorera"],["Autoriza","presidente"],["Autoriza","sindica"],["Autoriza","regidora"]],
     RECIBO:[["Recibí",{nombre:c.recibe||"",cargo:c.cargoRecibe||""}],["Entregó","tesorera"],["Autoriza","presidente"]],
@@ -17341,8 +17498,7 @@ function entAutoOk(auto,cad){
   if(auto==="oc")  return cad.ords.length>0;
   if(auto==="op")  return cad.pagos.length>0||cad.ords.some(function(o){return !!o.opFolio;});
   if(auto==="fac") return cad.ords.some(function(o){return !!o.factura;});
-  if(auto==="vale")return cad.comps.some(function(c){return !!c.folioVale;});
-  if(auto==="acta")return cad.comps.some(function(c){return !!c.folioActa;});
+  if(auto==="vale"||auto==="acta")return cad.comps.some(function(c){return !!(c.folioVale||c.folioActa);}); // V375: cada recepción lleva uno de los dos
   if(auto==="bit"){var bits=getBitacoras();return cad.comps.some(function(c){return bits.some(function(b){return b.compId===c.id;});});}
   if(auto==="fotos")return cad.ords.some(function(o){return o.fotos&&o.fotos.length>0;});
   return false;
@@ -18616,7 +18772,7 @@ function histImpConfirmar(){
       var sufijoOC=folioOC.replace(/^OC-/,"");
       comps.unshift({
         id:"H"+idB+"c",ordId:ocId,ordFolio:folioOC,
-        folioVale:"VE-"+sufijoOC,folioActa:"AR-"+sufijoOC,numRecepcion:1,
+        folioVale:esServ?"":"VE-"+sufijoOC,folioActa:esServ?"AR-"+sufijoOC:"",numRecepcion:1, // V375
         reqFolio:folioReq,area:area,solicitante:it.solicitante,proveedor:it.proveedor,
         productosRecibidos:prodsOC.map(function(p){return{descripcion:p.descripcion,cantidad:p.cantidad,cantidadPedida:String(p.cantidad),um:p.um,uso:p.uso,precio:p.precio,iva:p.iva};}),
         productos:prodsOC,fechaRecepcion:fVale,
@@ -18841,7 +18997,7 @@ function mttoAbrirEdit(id){
   if(!r) return;
   document.getElementById("mtto-ed-solid").value=r.id;
   document.getElementById("mtto-ed-folio").value=r.folio;
-  document.getElementById("mtto-ed-fecha").value=r.fecha;
+  document.getElementById("mtto-ed-fecha").value=r.editado?r.fecha:""; // V375: la fecha del servicio la captura Parque vehicular
   document.getElementById("mtto-ed-vehiculo").value=r.vehiculo;
   document.getElementById("mtto-ed-placa").value=r.placa;
   document.getElementById("mtto-ed-area").value=r.area;
@@ -18860,6 +19016,7 @@ function mttoGuardarEdit(){
   var costo=parseFloat(document.getElementById("mtto-ed-costo").value)||0;
   var fecha=document.getElementById("mtto-ed-fecha").value;
   if(!desc||!taller){toast("Completa descripción y taller","err");return;}
+  if(!fecha){toast("Indica la fecha en que se realizó el servicio","err");return;}
   var regs=getMttoReg();
   regs=regs.map(function(r){
     if(r.id!==id) return r;
@@ -18889,46 +19046,28 @@ function mttoBuildBitacora(r){
   var extras=ofCSS()
     +"@page{size:letter landscape;margin:0;}"
     +"body{max-width:none;padding:12mm 12mm 16mm;}"
-    +".bm-tabla{width:100%;border-collapse:separate;border-spacing:0;border:1.2px solid #374151;border-radius:8px;overflow:hidden;font-size:10px;margin-bottom:10px;}"
-    +".bm-tabla td,.bm-tabla th{padding:4px 7px;border-bottom:1px solid #9ca3af;}"
+    +".bm-tabla{width:100%;border-collapse:separate;border-spacing:0;border:1.2px solid #374151;border-radius:8px;overflow:hidden;font-size:11.5px;margin-bottom:12px;}"
+    +".bm-tabla td,.bm-tabla th{padding:6px 7px;border-bottom:1px solid #9ca3af;}"
     +".bm-tabla td+td,.bm-tabla th+th{border-left:1px solid #9ca3af;}"
     +".bm-tabla tr:last-child td{border-bottom:none;}"
     +".bm-lbl{font-weight:700;background:#f9fafb;}";
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Bitacora de Mantenimiento "+folio+"</title>"
+  return ofDiseno("C","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Bitacora de Mantenimiento "+folio+"</title>"
     +"<style>"+printCSS(extras)+"</style></head><body>"
     +ofHdr("BITÁCORA DE MANTENIMIENTO")
-    +"<table class='bm-tabla' style='width:55%;'><tbody><tr>"
-    +"<td class='bm-lbl' style='width:60%;'>NO. ECONOMICO DEL VEHICULO</td>"
-    +"<td style='text-align:center;font-weight:700;"+oro+"'>"+(r.ecoVeh||"")+"</td>"
-    +"</tr></tbody></table>"
-    +"<table class='bm-tabla'><tbody>"
-    +"<tr><td class='bm-lbl' style='width:190px;'>FUENTE DE FINANCIAMIENTO</td>"
-    +"<td style='text-align:center;font-weight:700;width:140px;"+oro+"'>"+(fuente||"&nbsp;")+"</td>"
-    +"<td class='bm-lbl' style='width:75px;'>EJERCICIO</td>"
-    +"<td style='text-align:center;font-weight:700;width:60px;'>"+ejercicio+"</td>"
-    +"<td class='bm-lbl' style='width:55px;'>AREA</td>"
-    +"<td style='text-align:center;'>"+(r.area||"")+"</td></tr>"
-    +"<tr><td class='bm-lbl'>PROGRAMA / ACCIÓN</td>"
-    +"<td colspan='5'>"+(programa||"&nbsp;")+"</td></tr>"
-    +"</tbody></table>"
-    +"<div style='font-weight:700;font-size:10px;margin-bottom:3px;'>DATOS DEL VEHICULO</div>"
-    +"<table class='bm-tabla'><tbody>"
-    +"<tr><td class='bm-lbl' style='width:95px;'>MARCA</td><td style='width:290px;'>"+(r.vehiculo||"")+"</td>"
-    +"<td class='bm-lbl' style='width:120px;'>COLOR</td><td>&nbsp;</td></tr>"
-    +"<tr><td class='bm-lbl'>MODELO</td><td>&nbsp;</td>"
-    +"<td class='bm-lbl'>PLACA / NO. DE SERIE</td><td>"+(r.placa||"")+"</td></tr>"
-    +"<tr><td></td><td></td>"
-    +"<td class='bm-lbl'>TIPO DE MTTO.</td><td style='"+oro+"font-weight:700;'>"+(r.tipo||"")+"</td></tr>"
-    +"</tbody></table>"
+    +ofDatos([["NO. ECONÓMICO DEL VEHÍCULO",r.ecoVeh],["FUENTE DE FINANCIAMIENTO",ofFuente(fuente,ejercicio)],["PROGRAMA / ACCIÓN",programa],["ÁREA",r.area],["REFERENCIA",ofRefs({sol:r.folio,siguientes:true})]],"anc")
+    +ofSub("Datos del vehículo")
+    +ofDatos([["MARCA",r.vehiculo,"COLOR",""],["MODELO","","PLACA",r.placa],["TIPO DE MTTO.",r.tipo]])
+    +ofSub("Servicio realizado")
+
     +"<table class='bm-tabla'><thead>"
-    +"<tr><th rowspan='2' style='width:80px;background:#f3f4f6;'>FECHA DE<br>REQUISICIÓN</th>"
+    +"<tr><th rowspan='2' style='width:80px;background:#f3f4f6;'>FECHA DEL<br>SERVICIO</th>"
     +"<th rowspan='2' style='width:150px;background:#f3f4f6;'>PROVEEDOR</th>"
     +"<th colspan='3' style='background:#f3f4f6;'>DATOS DE FACTURA</th>"
     +"<th rowspan='2' style='background:#f3f4f6;'>DESCRIPCIÓN DEL SERVICIO</th></tr>"
     +"<tr><th style='width:75px;background:#f3f4f6;'>NO.</th><th style='width:80px;background:#f3f4f6;'>FECHA</th><th style='width:90px;background:#f3f4f6;'>MONTO</th></tr>"
     +"</thead><tbody>"
     +"<tr style='height:40px;'>"
-    +"<td style='text-align:center;'>"+(r.fecha||"")+"</td>"
+    +"<td style='text-align:center;'>"+(r.editado?r.fecha||"":"")+"</td>" // sin editar, la fecha es la de la solicitud, no la del servicio
     +"<td>"+(r.taller||"")+"</td>"
     +"<td style='text-align:center;'>"+(r.facturaNo||"—")+"</td>"
     +"<td style='text-align:center;'>"+(r.facturaFecha||"—")+"</td>"
@@ -18936,7 +19075,7 @@ function mttoBuildBitacora(r){
     +"<td>"+(r.desc||"")+"</td></tr>"
     +"<tr style='height:40px;'><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td></tr>"
     +"</tbody></table>"
-    +(firAplica(r.fecha)?firBloque("BITACORA",r.fecha,{director:(getSols().filter(function(x){return x.folio===r.folio;})[0]||{}).registrador||"",area:r.area}):( // V373: firmas 2027 del catálogo
+    +(firAplica(r.fecha)?ofFlblControl()+firBloque("BITACORA",r.fecha,{director:(getSols().filter(function(x){return x.folio===r.folio;})[0]||{}).registrador||"",area:r.area}):( // V373: firmas 2027 del catálogo
     "<div class='of-fila2' style='margin-top:8px;'>"
     +ofFirma("ING. CHRISTIAN ROMERO PEREZ","PRESIDENTE MUNICIPAL")
     +ofFirma("MELANIE AYLIN ORTIZ CARVAJAL","ENCARGADA DE PARQUE VEHICULAR")
@@ -18946,7 +19085,7 @@ function mttoBuildBitacora(r){
     +ofFirma("LIC. ERÉNDIRA SALGADO CARRIÓN","TITULAR DEL ÓRGANO INTERNO DE CONTROL")
     +"</div>"))
     +ofFolioPie(folio)
-    +"</body></html>";
+    +"</body></html>");
 }
 
 function mttoImprimirUno(id){
@@ -18978,24 +19117,24 @@ function mttoImprimirAcumulada(){
   var logo=getLogo();
   var totalCosto=regs.reduce(function(s,r){return s+r.costo;},0);
   var titulo=filVeh?"Historial: "+filVeh:"Historial General de Mantenimiento";
-  var folio="BIT-MTTO-HIST-"+new Date().getFullYear()+"-"+String(Date.now()).slice(-4);
+
   var extras=ofCSS()
     +".of-tabla{font-size:9px;}"
     +".of-tabla th{font-size:8.5px;}"
     +".prev{font-weight:700;}.corr{font-weight:700;}";
-  var html="<!DOCTYPE html><html><head><meta charset='UTF-8'><title>"+titulo+"</title>"+
+  var html=ofDiseno("H","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>"+titulo+"</title>"+
     "<style>"+printCSS(extras)+"</style></head><body>"+
     ofHdr("BITÁCORA DE MANTENIMIENTO VEHICULAR")+
     (filVeh?"<div style='font-size:11px;margin-bottom:12px;'><b>Vehículo:</b> "+filVeh+"</div>":"")+
     "<table class='of-tabla'><thead><tr>"+
-      "<th>Folio</th><th>Fecha</th><th>Vehículo</th><th>Placa</th><th>Área</th>"+
+      "<th>Solicitud</th><th>Fecha del servicio</th><th>Vehículo</th><th>Placa</th><th>Área</th>"+
       "<th>Tipo</th><th>Descripción</th><th>Taller</th><th style='text-align:right;'>Costo</th>"+
     "</tr></thead><tbody>"+
     regs.map(function(r,i){
       var tipoCls=r.tipo==="PREVENTIVO"?"prev":"corr";
       return "<tr>"+
         "<td style='font-weight:700;'>"+r.folio+"</td>"+
-        "<td>"+r.fecha+"</td>"+
+        "<td style='white-space:nowrap;text-align:center;'>"+(r.editado?r.fecha||"—":"—")+"</td>"+
         "<td>"+r.vehiculo+"</td>"+
         "<td>"+r.placa+"</td>"+
         "<td>"+r.area+"</td>"+
@@ -19019,8 +19158,7 @@ function mttoImprimirAcumulada(){
       "<div><div class='of-flbl'>Revisa</div>"+ofFirma("LIC. ERENDIRA SALGADO CARRIÓN","TITULAR OIC")+"</div>"+
       "<div><div class='of-flbl'>Autoriza</div>"+ofFirma("ING. CHRISTIAN ROMERO PÉREZ","PRESIDENTE MUNICIPAL")+"</div>"+
     "</div>"))+
-    ofFolioPie(folio)+
-    "</body></html>";
+    "</body></html>");
   var w=window.open("","_blank","width=1100,height=800");
   w.document.write(html);w.document.close();w.print();
 }
@@ -19908,9 +20046,9 @@ function vcBuildPrint(v){
   var e=hiEsc, f=function(n){return fmt(Number(n)||0);};
   var fila=function(l,val,der){ return "<div class='fila'><span class='l'>"+l+"</span><span class='v'>"+(val||"&nbsp;")+"</span>"+(der||"")+"</div>"; };
   var caja=function(l,val){ return "<span class='der'><span class='lder'>"+l+"</span><span class='of-box'>"+(val||"&nbsp;")+"</span></span>"; };
-  var blanco="<span style='display:inline-block;min-width:150px;border-bottom:1px solid #111;'>&nbsp;</span>";
+  var blanco="&nbsp;"; // V375: el renglón de la tabla ya es la línea
   var comp=v.estado==="COMPLETADO", real=function(x){ return comp&&x!=null&&x!==""?"<b>"+x+"</b>":blanco; }; // V368 (CV.3)
-  return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Vale de carga "+e(v.folio)+"</title>"
+  return ofDiseno("A","<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Vale de carga "+e(v.folio)+"</title>"
     +"<style>"+printCSS(ofCSS())+".vc-real td{padding:9px 8px;font-size:11px;}</style></head><body>"
     +ofHdr("VALE DE CARGA DE COMBUSTIBLE")
     +"<div class='of-ds'>"
@@ -19921,22 +20059,20 @@ function vcBuildPrint(v){
     +fila("OPERADOR:",e(v.operador),caja("COMBUSTIBLE",e(v.comb)))
     +fila("GASOLINERA:",e(v.gasolinera),caja("CONTRATO",e(v.contratoFolio)))
     +(v.motivo?fila("DESTINO:",e(v.motivo)):"")
+    +ofRefFila({sol:v.solFolio,req:v.reqFolio})
     +"</div>"
     +"<table class='of-tabla'><thead><tr><th style='text-align:left;'>Concepto</th><th style='text-align:right;'>Litros</th><th style='text-align:right;'>Importe (con IVA)</th></tr></thead><tbody>"
     +"<tr><td><b>Autorizado</b></td><td style='text-align:right;'>"+(v.litros?Number(v.litros).toLocaleString("es-MX"):"—")+"</td><td style='text-align:right;font-weight:700;'>"+f(v.importe)+"</td></tr>"
     +"</tbody></table>"
     +"<div style='font-weight:700;font-size:10.5px;text-decoration:underline;margin:14px 0 6px;'>"+(comp?"Carga realizada (completado por "+e(v.completadoPor||"")+"):":"Se llena en la gasolinera:")+"</div>"
-    +"<table class='of-tabla vc-real'><tbody>"
-    +"<tr><td style='width:40%;'><b>Litros cargados</b></td><td>"+real(comp?Number(v.litrosReal).toLocaleString("es-MX")+" L":"")+"</td></tr>"
-    +"<tr><td><b>Importe cargado</b></td><td>"+(comp?real(f(v.importeReal)):"$ "+blanco)+(comp&&v.rebasaAutorizado?" <b style='color:#b91c1c;'>· REBASA LO AUTORIZADO</b>":"")+"</td></tr>"
-    +"<tr><td><b>Kilometraje / horómetro</b></td><td>"+real(v.km!=null?Number(v.km).toLocaleString("es-MX"):"")+"</td></tr>"
-    +"<tr><td><b>Folio del ticket</b></td><td>"+real(e(v.folioTicket||""))+"</td></tr>"
-    +"</tbody></table>"
-    +"<div style='font-size:9.5px;color:#4b5563;margin-top:8px;'>La carga no debe rebasar el importe autorizado. Al regresar se entrega el ticket para completar el vale en el sistema. Solicitud "+e(v.solFolio||"—")+(v.reqFolio?" · Requisición "+e(v.reqFolio):"")+"."
+    +ofDatos([["LITROS",real(comp?Number(v.litrosReal).toLocaleString("es-MX")+" L":""),"IMPORTE",comp?real(f(v.importeReal))+(v.rebasaAutorizado?" <b style='color:#b91c1c;'>· REBASA LO AUTORIZADO</b>":""):"$"],
+      ["KM / HORÓM.",real(v.km!=null?Number(v.km).toLocaleString("es-MX"):""),"TICKET",real(e(v.folioTicket||""))]],"esc")
+
+    +"<div style='font-size:9.5px;color:#4b5563;margin-top:8px;'>La carga no debe rebasar el importe autorizado. Al regresar se entrega el ticket para completar el vale en el sistema."
     +(v.sinSuficiencia?" <b>Liberado sin suficiencia por "+e(v.sinSuficiencia.admin)+":</b> "+e(v.sinSuficiencia.motivo)+".":"")+"</div>"
     +"<div style='margin-top:26px;'><div class='of-flbl'>Responsable de cargas</div>"+ofFirma(e(v.emitidoPor),e(v.emitidoPorCargo))+"</div>"
     +ofFolioPie(e(v.folio))
-    +"</body></html>";
+    +"</body></html>");
 }
 function vcImprimir(id){
   var v=getVales().filter(function(x){return x.id===id;})[0]; if(!v) return;
@@ -20189,18 +20325,18 @@ function cxmlPrintOP(f,perLabel,gasolinera,fondo,programa){
     +".monto-num{font-size:24px;font-weight:700;color:#111;}"
     +".monto-lbl{font-size:10px;color:#4b5563;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;font-weight:700;}"
     +".ieps-val{font-weight:700;}";
-  var html="<!DOCTYPE html><html><head><meta charset='UTF-8'>"+
+  var html=ofDiseno("A","<!DOCTYPE html><html><head><meta charset='UTF-8'>"+
     "<title>Orden de Pago Combustible "+folioOP+"</title>"+
     "<style>"+printCSS(extras)+"</style></head><body>"+
     ofHdr("ORDEN DE PAGO — COMBUSTIBLE")+
     "<div class='of-ds'>"+
       "<div class='fila'><span class='l'>FECHA FACT.:</span><span class='v'>"+f.fecha+"</span>"+
       "<span class='der'><span class='lder'>CFDI</span><span class='of-box'>"+f.folio+"</span></span></div>"+
+      "<div class='fila'><span class='l'>GASOLINERA:</span><span class='v' style='font-weight:700;'>"+gasolinera+"</span>"+
+      "<span class='der'><span class='lder'>RFC</span><span class='of-box'>"+(f.rfc||"&nbsp;")+"</span></span></div>"+
       "<div class='fila'><span class='l'>PERÍODO:</span><span class='v'>"+perLabel+"</span>"+
       "<span class='der'><span class='lder'>FONDO</span><span class='of-box'>"+(fondo||"&nbsp;")+"</span></span></div>"+
-      "<div class='fila'><span class='l'>GASOLINERA:</span><span class='v' style='font-weight:700;'>"+gasolinera+"</span>"+
-      "<span class='der' style='font-size:10px;'><span class='lder'>RFC: </span>"+f.rfc+"</span></div>"+
-      "<div class='fila'><span class='l'>PROGRAMA:</span><span class='v' style='flex:1;font-size:9px;'>"+(programa||"")+"</span></div>"+
+      "<div class='fila'><span class='der'><span class='lder'>PROGRAMA</span><span class='of-box' style='font-weight:600;'>"+(programa||"&nbsp;")+"</span></span></div>"+
     "</div>"+
     "<table class='of-tabla'><thead><tr>"+
       "<th>#</th><th>Descripción</th><th style='text-align:right;'>Litros</th><th>U.M.</th>"+
@@ -20235,7 +20371,7 @@ function cxmlPrintOP(f,perLabel,gasolinera,fondo,programa){
       "<div><div class='of-flbl'>Autoriza</div>"+ofFirma("ING. CHRISTIAN ROMERO PÉREZ","PRESIDENTE MUNICIPAL")+"</div>"+
     "</div>"))+
     ofFolioPie(folioOP)+
-    "</body></html>";
+    "</body></html>");
   var w=window.open("","_blank","width=1000,height=750");
   w.document.write(html);w.document.close();w.print();
 }
@@ -20344,17 +20480,17 @@ function cbitImprimir(){
     +".of-tabla th{font-size:8.5px;}"
     +".ieps-val{font-weight:700;}"
     +".resumen{display:flex;gap:20px;padding:6px 12px;border:1.2px solid #374151;border-radius:8px;font-size:10px;margin-bottom:12px;justify-content:flex-end;}";
-  var html="<!DOCTYPE html><html><head><meta charset='UTF-8'>"+
+  var html=ofDiseno("H","<!DOCTYPE html><html><head><meta charset='UTF-8'>"+
     "<title>Bitácora Combustible "+folioBit+"</title>"+
     "<style>"+printCSS(extras)+"</style></head><body>"+
     ofHdr("BITÁCORA DE CARGA DE COMBUSTIBLE")+
     "<div class='of-ds'>"+
       "<div class='fila'><span class='l'>FECHA FACT.:</span><span class='v'>"+f.fecha+"</span>"+
       "<span class='der'><span class='lder'>CFDI</span><span class='of-box'>"+f.folio+"</span></span></div>"+
+      "<div class='fila'><span class='l'>GASOLINERA:</span><span class='v' style='font-weight:700;'>"+f.gasolinera+"</span>"+
+      "<span class='der'><span class='lder'>RFC</span><span class='of-box'>"+(f.rfc||"&nbsp;")+"</span></span></div>"+
       "<div class='fila'><span class='l'>PERÍODO:</span><span class='v'>"+f.periodo_label+"</span>"+
       "<span class='der'><span class='lder'>FONDO</span><span class='of-box'>"+(f.fondo||"&nbsp;")+"</span></span></div>"+
-      "<div class='fila'><span class='l'>GASOLINERA:</span><span class='v' style='font-weight:700;'>"+f.gasolinera+"</span>"+
-      "<span class='der' style='font-size:10px;'><span class='lder'>RFC: </span>"+f.rfc+"</span></div>"+
     "</div>"+
     "<table class='of-tabla'><thead><tr>"+
       "<th>#</th><th>Fecha Carga</th>"+
@@ -20383,12 +20519,13 @@ function cbitImprimir(){
       "<td style='text-align:right;font-weight:700;border-top:1.5px solid #111;'>"+fmt(f.lineas.reduce(function(s,l){return s+l.importe;},0))+"</td>"+
       "<td colspan='4' style='border-top:1.5px solid #111;'></td>"+
     "</tr></tfoot></table>"+
-    "<div class='resumen'>"+
-      "<span><b>Subtotal:</b> "+fmt(f.subtotal)+"</span>"+
-      "<span><b>IEPS:</b> <span class='ieps-val'>"+fmt(f.ieps)+"</span></span>"+
-      "<span><b>IVA:</b> "+fmt(f.iva)+"</span>"+
-      "<span style='font-weight:700;'><b>TOTAL FACTURA:</b> "+fmt(f.total)+"</span>"+
+    "<div class='of-tots'>"+
+      "<div class='fila'><span class='l'>Subtotal</span><span class='v'>"+fmt(f.subtotal)+"</span></div>"+
+      "<div class='fila'><span class='l'>IEPS</span><span class='v'>"+fmt(f.ieps)+"</span></div>"+
+      "<div class='fila'><span class='l'>IVA</span><span class='v'>"+fmt(f.iva)+"</span></div>"+
+      "<div class='fila' style='border-top:1.5px solid #111;padding-top:3px;'><span class='l'>Total factura</span><span class='v'>"+fmt(f.total)+"</span></div>"+
     "</div>"+
+
     "<div class='of-flbl' style='margin-top:20px;'>FIRMAS DE CONTROL</div>"+
     (firAplica(f.fecha)?firBloque("COMBUSTIBLE",f.fecha):( // V373: firmas 2027 del catálogo
     "<div class='of-fila2' style='margin-top:10px;'>"+
@@ -20400,7 +20537,7 @@ function cbitImprimir(){
       "<div><div class='of-flbl'>Autoriza</div>"+ofFirma("ING. CHRISTIAN ROMERO PÉREZ","PRESIDENTE MUNICIPAL")+"</div>"+
     "</div>"))+
     ofFolioPie(folioBit)+
-    "</body></html>";
+    "</body></html>");
   var w=window.open("","_blank","width=1100,height=800");
   w.document.write(html);w.document.close();w.print();
 }
