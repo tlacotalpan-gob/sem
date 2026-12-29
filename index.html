@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Sistema de Egresos — versión V375  ·  28 de diciembre de 2026
+  Sistema de Egresos — versión V376  ·  29 de diciembre de 2026
   Cambios respecto a V300:
     V301 · errores de Supabase visibles (avisoSupabase) · Fondos de solo lectura
     V302 · catálogos leídos desde Supabase, ya no escritos en este archivo
@@ -188,13 +188,17 @@
            Materiales = vale de entrega; servicios = acta de entrega-recepción. Catálogo con las 136 partidas de egresos 2026.
            La solicitud se imprime como oficio en hoja membretada. Formatos: ya no se parten palabras, folios ni importes; informe
            de viáticos con encabezado oficial. Perfil TESORERO: suficiencia, pagos, reposiciones de caja chica y consulta.
+    V376 · Requisición desde XML (prueba con 6 facturas reales de dic. 2026): la unidad sale de la clave del SAT (kilogramo, litro
+           y caja entraban como PZA) y, si no está en la lista, se respeta la de la factura; el precio conserva hasta 6 decimales
+           y cada renglón se redondea a centavos, así el subtotal y el IVA son los de la factura (a lo más queda 1 centavo de
+           redondeo del emisor en «otros»). Los importes se imprimen siempre con dos decimales.
 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js" async></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sistema de Egresos V375 - H. Ayuntamiento de Tlacotalpan</title>
+<title>Sistema de Egresos V376 - H. Ayuntamiento de Tlacotalpan</title>
 <style>
 /* ─── TOKENS ──────────────────────────────────────────────── */
 :root{
@@ -6425,7 +6429,7 @@ function repImpr(tipo, id){
     // Factura guardada en OC
     var ords2=getOrds(),o2=null;
     for(var i=0;i<ords2.length;i++){if(ords2[i].id===id){o2=ords2[i];break;}}
-    if(o2&&o2.factura) toast("Factura: "+o2.factura.numero+" | "+o2.factura.fecha+" | $"+parseFloat(o2.factura.monto||0).toLocaleString("es-MX",{minimumFractionDigits:2}),"ok");
+    if(o2&&o2.factura) toast("Factura: "+o2.factura.numero+" | "+o2.factura.fecha+" | $"+parseFloat(o2.factura.monto||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2}),"ok");
     else toast("No hay factura registrada para esta OC","err");
   } else if(tipo==="foto"){
     var ords2=getOrds(),o2=null;
@@ -8872,6 +8876,18 @@ var FONDOS_DEF=[];
 // archivo, y cualquier municipio que abriera Catálogos las veía.
 var PROGS_DEF=[];
 var UM_OPTS=["PZA","KG","LT","MTS","CAJA","ROLLO","JUEGO","SERVICIO","HORA","DIA","GLOBAL","OTRO"];
+// V376: redondeo a centavos (cada renglón se redondea, como en el CFDI)
+function dos(n){ n=Number(n)||0; return Math.round(n*100+(n<0?-1e-6:1e-6))/100; }
+// V376: unidad del concepto del CFDI. Manda la clave del SAT; si no está en la lista, el nombre
+// que trae la factura (PAQUETE, GALÓN…). Antes «Kilogramo», «Litro» y «Caja» entraban como PZA.
+var UM_SAT={"H87":"PZA","EA":"PZA","KGM":"KG","LTR":"LT","MTR":"MTS","XBX":"CAJA","XRO":"ROLLO","SET":"JUEGO","KT":"JUEGO","E48":"SERVICIO","HUR":"HORA","DAY":"DIA","ACT":"GLOBAL","XPK":"PAQUETE"};
+var UM_NOM={"PIEZA":"PZA","PIEZAS":"PZA","KILOGRAMO":"KG","KILO":"KG","LITRO":"LT","METRO":"MTS","UNIDAD DE SERVICIO":"SERVICIO","ACTIVIDAD":"GLOBAL"};
+function cfdiUM(c){
+  var cl=String(c.getAttribute("ClaveUnidad")||c.getAttribute("claveUnidad")||"").trim().toUpperCase();
+  var nom=String(c.getAttribute("Unidad")||c.getAttribute("unidad")||"").trim().toUpperCase().replace(/[<>"'&]/g,"").slice(0,15);
+  return UM_SAT[cl]||UM_NOM[nom]||nom||(cl?"OTRO":"PZA");
+}
+function umLista(um){ return !um||UM_OPTS.indexOf(um)>=0?UM_OPTS:UM_OPTS.concat([um]); }
 function getReqs(){return lsGet("egresos_reqs",[]);}
 function setReqs(d){if(!lsSet("egresos_reqs",d)){toast("⚠️ Sin espacio de almacenamiento — no se guardó. Los archivos grandes (fotos/PDF) requieren migrar a Supabase Storage.","err");return false;}syncToSupabase("requisiciones","egresos_reqs");return true;}
 function getFondos(){return lsGet("egresos_fondos",FONDOS_DEF);}
@@ -9021,13 +9037,14 @@ function rqCalcTotales(){
     var cant=parseFloat((nums[0]||{value:0}).value)||0;
     var precio=parseFloat((nums[1]||{value:0}).value)||0;
     var iepsPct=parseFloat((nums[2]||{value:0}).value)||0;
-    var imp=cant*precio;
+    var imp=dos(cant*precio);
     sub+=imp;
     ieps+=imp*(iepsPct/100);
     if(chk&&chk.checked) iva+=imp*0.16;
   });
   var otros=parseFloat((document.getElementById("rq-t-otros")||{value:0}).value)||0;
-  var tot=sub+ieps+iva+otros;
+  sub=dos(sub); ieps=dos(ieps); iva=dos(iva); // V376
+  var tot=dos(sub+ieps+iva+otros);
   document.getElementById("rq-t-sub").textContent=fmt(sub);
   document.getElementById("rq-t-ieps").textContent=fmt(ieps);
   document.getElementById("rq-t-iva").textContent=fmt(iva);
@@ -9607,7 +9624,7 @@ function rqVerDet(id){
   // Calcular totales con IEPS
   var subVD=0,iepsVD=0,ivaVD=0;
   (r.productos||[]).forEach(function(p){
-    var imp=parseFloat(p.cantidad||1)*parseFloat(p.precio||0);
+    var imp=dos(parseFloat(p.cantidad||1)*parseFloat(p.precio||0));
     var ia=imp*(parseFloat(p.iepsPct||0)/100);
     subVD+=imp;iepsVD+=ia;
     if(p.iva!==false&&p.iva) ivaVD+=imp*0.16;
@@ -9745,15 +9762,16 @@ function rqAbrirVentana(html){
 }
 function rqBuildPrint(data){
   // V217: FORMATO OFICIAL "REQUISICIÓN DE MATERIALES Y SUMINISTROS" aprobado.
-  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   // Totales (misma lógica que V216)
   var rqSub=0,rqIeps=0,rqIva=0;
   (data.productos||[]).forEach(function(p){
-    var imp=parseFloat(p.cantidad||1)*parseFloat(p.precio||0);
+    var imp=dos(parseFloat(p.cantidad||1)*parseFloat(p.precio||0));
     var ia=imp*(parseFloat(p.iepsPct||0)/100);
     rqSub+=imp; rqIeps+=ia;
     if(p.iva!==false&&p.iva) rqIva+=imp*0.16;
   });
+  rqSub=dos(rqSub); rqIeps=dos(rqIeps); rqIva=dos(rqIva); // V376
   var rqOtros=data.otros||0;
   var rqTot=rqSub+rqIeps+rqIva+rqOtros;
   var prods=data.productos||[];
@@ -9885,7 +9903,7 @@ function rqImprimirOrdenContado(r){
 }
 
 function rqImprimirOrdenCompra(r){
-  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   var meses=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
   var hoy=new Date(),fechaGen=hoy.getDate()+" de "+meses[hoy.getMonth()]+" de "+hoy.getFullYear();
   var logo=getLogo();
@@ -10392,7 +10410,7 @@ function rqProcesarXML(inp){
       Array.from(conceptos).forEach(function(c){
         var desc=c.getAttribute("Descripcion")||c.getAttribute("descripcion")||"";
         var cant=String(Math.round((parseFloat(c.getAttribute("Cantidad")||c.getAttribute("cantidad")||"1")||1)*1e6)/1e6); // V357: sin ceros de sobra pero con los decimales reales (3.064 kg)
-        var um=c.getAttribute("Unidad")||c.getAttribute("unidad")||c.getAttribute("ClaveUnidad")||"PZA";
+        var um=cfdiUM(c); // V376
         var precio="0";
         var attrs=c.attributes;
         for(var ai=0;ai<attrs.length;ai++){
@@ -10401,12 +10419,10 @@ function rqProcesarXML(inp){
             precio=attrs[ai].value;break;
           }
         }
-        var umMap={"H87":"PZA","KGM":"KG","LTR":"LT","MTR":"MTS","XBX":"CAJA","E48":"SERVICIO","ACT":"GLOBAL"};
-        um=umMap[um]||um;
         var imp=cfdiGetImpuestos(c);
         var precioFinal=parseFloat(precio)||0;
         var aplicaIVA=imp.tieneIVA;
-        if(desc) rqAddProd(desc, cant, um, precioFinal.toFixed(2), aplicaIVA, imp.tieneIEPS?imp.tasaIEPS:0);
+        if(desc) rqAddProd(desc, cant, um, precioFinal, aplicaIVA, imp.tieneIEPS?imp.tasaIEPS:0);
         importados++;
       });
       // V348: el proveedor del XML se guarda en la requisición y prellena la OC (modificable ahí)
@@ -10517,7 +10533,7 @@ function rqEditarReqAbrir(id){
 // V360: renglón de «Modificar requisición» con IVA e IEPS por concepto y su uso (antes: IVA 16% en todo, sin uso)
 function rqAddProdEdit(desc,cant,um,precio,aplicaIVA,tasaIEPS,uso){
   rqEditCtr++;var rid="re"+rqEditCtr;
-  var umOpts=UM_OPTS.map(function(u){return"<option"+(u===(um||"PZA")?" selected":"")+">"+u+"</option>";}).join("");
+  var umOpts=umLista(um).map(function(u){return"<option"+(u===(um||"PZA")?" selected":"")+">"+u+"</option>";}).join("");
   var esc=function(s){return String(s||"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/'/g,"&#39;").replace(/</g,"&lt;");};
   var c=cant||"1";var p=parseFloat(precio||0)||0;
   var ieps=Math.round((parseFloat(tasaIEPS)||0)*100*10000)/10000; // tasa (0.08) → porcentaje (8)
@@ -10577,13 +10593,14 @@ function rqCalcTotalesEdit(){
     var cant=parseFloat((tr.querySelector(".re-cant")||{value:0}).value)||0;
     var precio=parseFloat((tr.querySelector(".re-precio")||{value:0}).value)||0;
     var iepsPct=parseFloat((tr.querySelector(".re-ieps")||{value:0}).value)||0;
-    var imp=cant*precio;
+    var imp=dos(cant*precio);
     var impI=tr.querySelector(".re-imp"); if(impI) impI.value=imp.toFixed(2);
     sub+=imp; ieps+=imp*(iepsPct/100);
     if((tr.querySelector(".re-iva")||{}).checked) iva+=imp*0.16;
   });
   var otros=Math.round((parseFloat((document.getElementById("re-t-otros")||{value:0}).value)||0)*100)/100;
-  var tot=sub+ieps+iva+otros;
+  sub=dos(sub); ieps=dos(ieps); iva=dos(iva); // V376
+  var tot=dos(sub+ieps+iva+otros);
   if(document.getElementById("re-t-sub")) document.getElementById("re-t-sub").textContent=fmt(sub);
   if(document.getElementById("re-t-ieps")) document.getElementById("re-t-ieps").textContent=fmt(ieps);
   if(document.getElementById("re-t-iva")) document.getElementById("re-t-iva").textContent=fmt(iva);
@@ -10672,19 +10689,17 @@ function rqProcesarXMLEdit(inp){
       Array.from(conceptos).forEach(function(c){
         var desc=c.getAttribute("Descripcion")||c.getAttribute("descripcion")||"";
         var cant=String(Math.round((parseFloat(c.getAttribute("Cantidad")||"1")||1)*1e6)/1e6); // V357: decimales reales sin ceros de sobra
-        var um=c.getAttribute("Unidad")||c.getAttribute("ClaveUnidad")||"PZA";
+        var um=cfdiUM(c); // V376
         var precio="0";
         var attrs=c.attributes;
         for(var ai=0;ai<attrs.length;ai++){
           var an=attrs[ai].name.toLowerCase().replace(/[^a-z]/g,"");
           if(an==="valorunitario"||an==="preciounitario"){precio=attrs[ai].value;break;}
         }
-        var umMap={"H87":"PZA","KGM":"KG","LTR":"LT","MTR":"MTS","XBX":"CAJA","E48":"SERVICIO","ACT":"GLOBAL"};
-        um=umMap[um]||um;
         var imp2=cfdiGetImpuestos(c);
         var precioFinal=parseFloat(precio)||0;
         var aplicaIVA=imp2.tieneIVA;
-        if(desc){rqAddProdEdit(desc,cant,um,precioFinal.toFixed(2),aplicaIVA,imp2.tieneIEPS?imp2.tasaIEPS:0);importados++;}
+        if(desc){rqAddProdEdit(desc,cant,um,precioFinal,aplicaIVA,imp2.tieneIEPS?imp2.tasaIEPS:0);importados++;}
       });
       window._rqEditEmisor=rqEmisorDeXML(xml); // V348: se guarda al guardar la modificación
       toast("✔ "+importados+" concepto(s) importado(s)"+(window._rqEditEmisor&&window._rqEditEmisor.nombre?" · proveedor: "+window._rqEditEmisor.nombre:""),"ok");
@@ -10705,18 +10720,19 @@ function rqProcesarXMLEdit(inp){
 
 
 function rqBuildPrintServicio(data){
-  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   var meses=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
   var hoy=new Date(),fechaGen=hoy.getDate()+" de "+meses[hoy.getMonth()]+" de "+hoy.getFullYear();
   var logo=getLogo();
   // Recalcular totales con IEPS
   var rqSub=0,rqIeps=0,rqIva=0;
   (data.productos||[]).forEach(function(p){
-    var imp=parseFloat(p.cantidad||1)*parseFloat(p.precio||0);
+    var imp=dos(parseFloat(p.cantidad||1)*parseFloat(p.precio||0));
     var ia=imp*(parseFloat(p.iepsPct||0)/100);
     rqSub+=imp;rqIeps+=ia;
     if(p.iva!==false&&p.iva) rqIva+=imp*0.16;
   });
+  rqSub=dos(rqSub); rqIeps=dos(rqIeps); rqIva=dos(rqIva); // V376
   var rqOtros=data.otros||0;
   var rqTot=rqSub+rqIeps+rqIva+rqOtros;
   // V218: FORMATO OFICIAL — mismo estilo que Requisición de Materiales y Suministros
@@ -11639,7 +11655,7 @@ function ccBuildRecibo(g){
   // V217: FORMATO OFICIAL "RECIBO DE PAGO" aprobado (área/fecha a la derecha,
   // BUENO POR, cantidad con letra a 2 líneas, concepto de 4 líneas,
   // RECIBÍ / ENTREGÓ / AUTORIZACIÓN). Conserva desglose y viáticos si existen.
-  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   var monto=g.montoEntregado||g.monto||0;
   var esBenef=g.tipo==="APOYO ECONOMICO"||g.tipo==="APOYOS ECONOMICOS"||g.tipo==="APOYO CULTURAL"||g.tipo==="DONACIONES A TERCEROS";
   var esDonacion=g.tipo==="DONACIONES A TERCEROS";
@@ -12538,7 +12554,7 @@ function arqImprimirReembolso(id){
 }
 
 function arqBuildReembolso(r,vales){
-  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   var meses=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
   var hoy=new Date(),fechaGen=hoy.getDate()+" de "+meses[hoy.getMonth()]+" de "+hoy.getFullYear();
   var fechaObj=new Date(r.fecha+"T12:00:00");
@@ -12615,7 +12631,7 @@ function arqImprimirResumen(){
     porArea[g.area]=(porArea[g.area]||0)+g.monto;
     porTipo[g.tipo]=(porTipo[g.tipo]||0)+g.monto;
   });
-  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   var meses=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
   var hoy=new Date(),fechaGen=hoy.getDate()+" de "+meses[hoy.getMonth()]+" de "+hoy.getFullYear();
   var logo=getLogo();
@@ -12935,7 +12951,7 @@ function pagParcialRender(){
   var box=document.getElementById("pag-parcial-box"); if(!box) return;
   box.innerHTML=""; box.style.display="none";
   var info=pagParcialInfo(); if(!info.aplica) return;
-  var f=function(n){return "$"+(Number(n)||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return "$"+(Number(n)||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   box.innerHTML="<div style='font-weight:700;color:#78350f;margin-bottom:4px;'>🧾 Facturas que ampara esta orden de pago</div>"
     +"<div style='font-size:10.5px;color:#92400e;margin-bottom:6px;'>Desmarca una factura para pagarla después (pago parcial). Una factura ya pagada no se puede volver a pagar.</div>"
     +info.ocs.map(function(x){
@@ -12955,7 +12971,7 @@ function pagParcialRender(){
 }
 function pagParcialRecalc(){
   var info=pagParcialInfo(); if(!info.aplica) return;
-  var f=function(n){return "$"+(Number(n)||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return "$"+(Number(n)||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   var tSub=document.getElementById("pag-t-sub"); if(tSub) tSub.textContent=fmt(info.sub);
   var tIva=document.getElementById("pag-t-iva"); if(tIva) tIva.textContent=fmt(info.iva);
   var tOt=document.getElementById("pag-t-otros"); if(tOt) tOt.value=info.otros||0; // V357
@@ -13428,7 +13444,7 @@ function pagBuildOP(pago){
   // V217: PLANTILLA OFICIAL CLÁSICA aprobada — misma estructura que el
   // formato manual usado en 2026 (recuadros redondeados, importe grande,
   // letra a 2 líneas, tabla FOLIO OC/FACTURA/TOTAL y 4 firmas).
-  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   var benef=(pago.beneficiario||"").toUpperCase();
   var total=pago.total||0;
   var totalLetra=numLetra(total);
@@ -13834,7 +13850,7 @@ function compAbrirDocs(ordId){
 // ── ENTREGABLE 1: VALE DE ENTREGA (para el proveedor) ──
 function compBuildVale(comp,ord){
   // V217: FORMATO OFICIAL "VALE DE ENTREGA" aprobado.
-  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   var prods=comp.productosRecibidos||comp.productos||[];
   var folioDoc=comp.folioVale||("VE-"+comp.ordFolio.replace(/^OC-/,""));
   // V221: la FECHA del vale es la de la SOLICITUD de origen (cadena OC→REQ→SOL)
@@ -13858,7 +13874,7 @@ function compBuildVale(comp,ord){
   var filas=prods.map(function(p,i){
     var precio=parseFloat(p.precio||0);
     var cant=parseFloat(p.cantidad||0);
-    var imp=cant*precio;
+    var imp=dos(cant*precio);
     sub+=imp;
     if(p.iva!==false&&p.iva) iva+=imp*0.16;
     var parcial=p.cantidadPedida&&parseFloat(p.cantidad)<parseFloat(p.cantidadPedida);
@@ -14022,7 +14038,7 @@ function resgDeRecepcion(comp,ord){
 }
 function resgFolio(comp){ return comp.folioVale?comp.folioVale.replace(/^VE-/,"RB-"):("RB-"+String(comp.ordFolio||"").replace(/^OC-/,"")); }
 function compBuildResguardo(comp,ord){
-  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   var ej=resgEjercicio(ord,comp), um=mtoResguardoMin(ej);
   var bienes=resgDeRecepcion(comp,ord);
   var folioDoc=resgFolio(comp);
@@ -15287,7 +15303,7 @@ function adqVer(ordId){
   var ords=getOrds(),o=null;
   for(var i=0;i<ords.length;i++){if(ords[i].id===ordId){o=ords[i];break;}}
   if(!o){toast("Orden no encontrada","err");return;}
-  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   var cls=oCls(o.estado);
   var html="<div style='background:var(--vino-bg);border:1px solid #e8cfd3;border-left:3px solid var(--vino);border-radius:var(--radius-sm);padding:12px 14px;font-size:12px;margin-bottom:14px;'>"
     +"<b>"+o.folio+"</b> &nbsp;|&nbsp; Fecha: <b>"+o.fecha+"</b> &nbsp;|&nbsp; Req: "+o.reqFolio
@@ -15301,7 +15317,7 @@ function adqVer(ordId){
     +"<th>Uso</th><th class='w-precio'>Precio Unit.</th><th class='w-imp'>Importe</th>"
     +"</tr></thead><tbody>"
     +(o.productos||[]).map(function(p){
-      var imp=parseFloat(p.cantidad||1)*parseFloat(p.precio||0);
+      var imp=dos(parseFloat(p.cantidad||1)*parseFloat(p.precio||0));
       return"<tr><td>"+p.cantidad+"</td><td>"+p.um+"</td><td>"+p.descripcion+"</td>"
         +"<td>"+p.uso+"</td><td style='text-align:right;'>"+f(parseFloat(p.precio||0))+"</td>"
         +"<td style='text-align:right;font-weight:700;'>"+f(imp)+"</td></tr>";
@@ -15393,13 +15409,14 @@ function adqModLeer(){
     var cant=parseFloat(cantI.value)||0, prec=parseFloat(precI.value)||0;
     var conIva=!!(tr.querySelector(".adqmod-iva")||{}).checked;
     var iepsPct=parseFloat((tr.querySelector(".adqmod-ieps")||{value:0}).value)||0;
-    var imp=cant*prec, ia=imp*(iepsPct/100);
+    var imp=dos(cant*prec), ia=imp*(iepsPct/100);
     sub+=imp; ieps+=ia; if(conIva) iva+=imp*0.16;
     var impI=tr.querySelector("input[readonly]"); if(impI) impI.value=imp.toFixed(2);
     prods.push({idx:parseInt(cantI.getAttribute("data-idx"),10),cantidad:cant,precio:prec,iva:conIva,iepsPct:iepsPct});
   });
   var otros=Math.round((parseFloat((document.getElementById("adqmod-t-otros")||{value:0}).value)||0)*100)/100;
-  return {prods:prods,sub:sub,ieps:ieps,iva:iva,otros:otros,tot:sub+ieps+iva+otros};
+  sub=dos(sub); ieps=dos(ieps); iva=dos(iva); // V376
+  return {prods:prods,sub:sub,ieps:ieps,iva:iva,otros:otros,tot:dos(sub+ieps+iva+otros)};
 }
 function adqModCalc(){
   var t=adqModLeer();
@@ -15588,7 +15605,7 @@ function adqCalcTotales(){
     var precio=parseFloat(tr.dataset.precio)||0;
     var iepsPct=parseFloat(tr.dataset.iepsPct)||0;
     var aplicaIVA=tr.dataset.iva==='1';
-    var imp=cant*precio;
+    var imp=dos(cant*precio);
     sub+=imp;
     var ia=imp*(iepsPct/100);
     ieps+=ia;
@@ -15597,9 +15614,9 @@ function adqCalcTotales(){
     var impCell=tr.querySelector(".adq-imp");
     if(impCell) impCell.textContent=fmt(imp);
   });
-  var tot=sub+ieps+iva;
+  sub=dos(sub); ieps=dos(ieps); iva=dos(iva); // V376
   var otros=parseFloat((document.getElementById("adq-t-otros")||{value:0}).value)||0;
-  var tot=sub+ieps+iva+otros;
+  var tot=dos(sub+ieps+iva+otros);
   document.getElementById("adq-t-sub").textContent=fmt(sub);
   document.getElementById("adq-t-ieps").textContent=fmt(ieps);
   document.getElementById("adq-t-iva").textContent=fmt(iva);
@@ -15710,7 +15727,7 @@ function adqGuardar(){
 }
 
 function adqBuildPrint(ord){
-  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   var meses=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
   var hoy=new Date(),fechaGen=hoy.getDate()+" de "+meses[hoy.getMonth()]+" de "+hoy.getFullYear();
   var fechaOrd=new Date(ord.fecha+"T12:00:00");
@@ -15720,7 +15737,7 @@ function adqBuildPrint(ord){
   // V218: FORMATO OFICIAL — mismo estilo que Requisición de Materiales y Suministros
   var prods=ord.productos||[];
   var filas=prods.map(function(p,i){
-    var imp=parseFloat(p.cantidad||1)*parseFloat(p.precio||0);
+    var imp=dos(parseFloat(p.cantidad||1)*parseFloat(p.precio||0));
     return "<tr>"
       +"<td style='text-align:center;width:26px;'>"+(i+1)+"</td>"
       +"<td style='text-align:center;width:52px;'>"+(p.cantidad||"")+"</td>"
@@ -18876,9 +18893,9 @@ window.onload=function(){
 
 function rqAddProd(desc,cant,um,precio,aplicaIVA,tasaIEPS){
   rqRowCtr++;var rid="rp"+rqRowCtr;
-  var umOpts=UM_OPTS.map(function(u){return"<option"+(u===(um||"PZA")?" selected":"")+">"+u+"</option>";}).join("");
+  var umOpts=umLista(um).map(function(u){return"<option"+(u===(um||"PZA")?" selected":"")+">"+u+"</option>";}).join("");
   var d=(desc||"").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
-  var c=cant||"1";var p=parseFloat(precio||0).toFixed(2);
+  var c=cant||"1";var p=parseFloat(precio||0)||0; p=dos(p)===p?p.toFixed(2):String(Math.round(p*1e6)/1e6); // V376: hasta 6 decimales, como el CFDI
   var chk=(aplicaIVA===false)?"":"checked";
   var iepsVal=(parseFloat(tasaIEPS||0)*100).toFixed(0);
   var tr=document.createElement("tr");tr.id=rid;
@@ -18886,7 +18903,7 @@ function rqAddProd(desc,cant,um,precio,aplicaIVA,tasaIEPS){
   var h2="<td class='w-um'><select>"+umOpts+"</select></td>";
   var h3="<td><input type='text' value=\""+d+"\" placeholder='Descripcion...'></td>";
   var h4="<td><input type='text' placeholder='Uso...'></td>";
-  var h5="<td class='w-precio'><input type='number' min='0' step='0.01' value='"+p+"' oninput=\"rqCalcFila('"+rid+"')\"></td>";
+  var h5="<td class='w-precio'><input type='number' min='0' step='any' value='"+p+"' oninput=\"rqCalcFila('"+rid+"')\"></td>";
   var h6="<td style='text-align:center;'><input type='checkbox' "+chk+" onchange='rqCalcTotales()' style='width:16px;height:16px;accent-color:var(--vino);cursor:pointer;'></td>";
   var h7="<td style='text-align:center;width:55px;'><input type='number' min='0' max='100' step='1' value='"+iepsVal+"' oninput='rqCalcTotales()' style='width:48px;text-align:center;padding:4px;'></td>";
   var h8="<td class='w-imp'><input type='number' readonly value='0.00'></td>";
@@ -19034,7 +19051,7 @@ function mttoGetReg(id){
 
 function mttoBuildBitacora(r){
   // V217: FORMATO OFICIAL "BITÁCORA DE MANTENIMIENTO" aprobado (horizontal).
-  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2});};
+  var f=function(n){return"$"+(n||0).toLocaleString("es-MX",{minimumFractionDigits:2,maximumFractionDigits:2});};
   var folio="BM-"+(r.folio||"").replace(/^SOL-/,"");
   var ejercicio=(r.fecha||"").slice(0,4)||new Date().getFullYear();
   // Fuente y programa desde la solicitud de origen
