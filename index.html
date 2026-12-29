@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Sistema de Egresos — versión V363  ·  7 de diciembre de 2026
+  Sistema de Egresos — versión V371  ·  28 de diciembre de 2026
   Cambios respecto a V300:
     V301 · errores de Supabase visibles (avisoSupabase) · Fondos de solo lectura
     V302 · catálogos leídos desde Supabase, ya no escritos en este archivo
@@ -170,13 +170,16 @@
     V370 · Oficio de ampliación de suficiencia: al otorgar una ampliación se genera e imprime con el membrete, fundamento y
            firma del oficio de suficiencia; va al solicitante del gasto (pide su cargo), cita el oficio original y las
            ampliaciones anteriores, y da la nueva suficiencia total. Se reimprime en Suficiencia (🖨️ Ampliación N)
+    V371 · Sincronización por registro: cada computadora sube solo lo que cambió y se combina con lo de los demás; trae lo
+           nuevo cada 30 segundos; 2026 y 2027 ya no se mezclan; folio repetido entre computadoras = siguiente libre, con aviso;
+           lo borrado en la nube ya no regresa. Migración recomendada: migraciones_sql/2026-12-28_sincronizacion.sql
 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js" async></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sistema de Egresos V370 - H. Ayuntamiento de Tlacotalpan</title>
+<title>Sistema de Egresos V371 - H. Ayuntamiento de Tlacotalpan</title>
 <style>
 /* ─── TOKENS ──────────────────────────────────────────────── */
 :root{
@@ -4302,10 +4305,17 @@ async function dbDelete(tabla, id) {
 }
 
 
-// ═══ V214: SINCRONIZACIÓN AUTOMÁTICA (Opción A) ═════════════════
-// Cada guardado local se sube solo a Supabase en segundo plano
-// (espera 2 segundos por si hay varios guardados seguidos).
-// El botón 🔄 Sincronizar se conserva como respaldo manual.
+// ═══ V371: SINCRONIZACIÓN POR REGISTRO ══════════════════════════
+// Antes cada guardado subía la lista COMPLETA de la computadora, así que
+// una copia vieja borraba lo que otro usuario acababa de guardar. Ahora:
+//  · lsSet() compara contra lo guardado y anota en "sync_pend" solo los
+//    registros que cambiaron, con su versión anterior (base).
+//  · Al subir se lee la versión de la nube y se combinan los cambios campo
+//    por campo (base / esta computadora / nube).
+//  · Al bajar, lo que no está pendiente se toma tal cual de la nube, y cada
+//    registro va al cajón de SU año (2026 no aparece en 2027).
+//  · Un folio que ya usó otra computadora se cambia al siguiente libre.
+// "sync_pend" sobrevive al cierre del navegador: sin internet no se pierde.
 var SYNC_AUTO_TABLAS={
   'egresos_sols':'solicitudes','egresos_reqs':'requisiciones',
   'egresos_ords':'ordenes_compra','egresos_comps':'comprobaciones',
@@ -4314,42 +4324,201 @@ var SYNC_AUTO_TABLAS={
   'egresos_contratos':'contratos_abiertos',// V364 (CB.1)
   'comb_vales':'combustible_vales' // V367 (CV.2)
 };
-var _syncPullEnCurso=false;
-var _syncTimers={};
-function syncAutoProgramar(lsKey){
-  if(_syncPullEnCurso) return; // no re-subir lo que se acaba de bajar
-  var tabla=SYNC_AUTO_TABLAS[lsKey];
-  if(!tabla) return;
-  clearTimeout(_syncTimers[lsKey]);
-  _syncTimers[lsKey]=setTimeout(function(){ syncAutoSubirTabla(lsKey,tabla); },2000);
-}
-async function syncAutoSubirTabla(lsKey,tabla){
-  try{
-    initSupa();
-    if(!supa) return;
-    var datos=lsGet(lsKey,[]);
-    if(!datos.length) return;
-    var envueltos=datos.map(function(r){return {id:r.id,data:r};});
-    var res=await supa.from(tabla).upsert(envueltos,{onConflict:'id'});
-    if(res.error) avisoSupabase('sincronizar '+tabla, res.error.message);
-  }catch(e){ avisoSupabase('sincronizar '+tabla, e.message); }
-}
+// Folios con consecutivo propio. OC, vales de entrega y actas toman el número
+// de su requisición o solicitud, por eso no se renumeran aquí.
+var SYNC_FOLIO_UNICO=['egresos_sols','egresos_reqs','egresos_pagos','egresos_contratos','comb_vales'];
+var _syncTimer=null,_syncCola=Promise.resolve(),_syncMarcas={},_syncUltTotal=0;
 
-async function syncToSupabase(tabla, lsKey) {
-  try {
-    var datos = lsGet(lsKey, []);
-    if (!datos.length) return;
-    // V211: el registro completo viaja en la columna "data" (jsonb) —
-    // así ningún campo nuevo vuelve a romper la sincronización.
-    // V301: `fondos` es catálogo compartido de solo lectura. Intentar
-    // escribirlo siempre falla; no vale la pena avisar de algo esperado.
-    if (tabla === 'fondos') return;
-    var res = await supa.from(tabla).upsert({id:datos[0].id, data:datos[0]}, {onConflict:'id'});
-    if (res && res.error) avisoSupabase('sincronizar '+tabla, res.error.message);
-  } catch(e) {
-    avisoSupabase('sincronizar '+tabla, e.message);
+function syncLeer(k,y,d){ try{var v=localStorage.getItem(k+"_"+y);return v?JSON.parse(v):d;}catch(e){return d;} }
+function syncEsc(k,y,v){ try{localStorage.setItem(k+"_"+y,JSON.stringify(v));return true;}catch(e){return false;} }
+// Texto comparable: la nube devuelve los campos en otro orden
+function syncCanon(v){
+  if(v===null||typeof v!=="object") return JSON.stringify(v===undefined?null:v);
+  if(Array.isArray(v)) return "["+v.map(syncCanon).join(",")+"]";
+  return "{"+Object.keys(v).filter(function(k){return v[k]!==undefined;}).sort().map(function(k){return JSON.stringify(k)+":"+syncCanon(v[k]);}).join(",")+"}";
+}
+// Año al que pertenece un registro: el sellado al guardarlo; si no, folio o fecha
+function syncAnio(r,lsKey){
+  if(Number(r._anio)) return Number(r._anio);
+  var m=lsKey==="comb_facturas"?null:String(r.folio||r.ordFolio||"").match(/-(20\d\d)-/);
+  if(!m) m=String(r.fecha||r.fechaRecepcion||r.ini||r.fechaRegistro||r.fechaCreacion||r.fecha_registro||"").match(/^(20\d\d)-/);
+  return m?Number(m[1]):2026; // sin ningún dato de año: es anterior a V371
+}
+// Lo llama lsSet() ANTES de escribir. Anota qué registros cambian.
+function syncAnotar(lsKey,nuevos){
+  if(!SYNC_AUTO_TABLAS[lsKey]||!Array.isArray(nuevos)) return true;
+  var y=EJERCICIO, viejos={}, hay=false;
+  syncLeer(lsKey,y,[]).forEach(function(r){ if(r&&r.id) viejos[r.id]=r; });
+  var pend=syncLeer("sync_pend",y,{}), t=pend[lsKey]||(pend[lsKey]={});
+  nuevos.forEach(function(r){
+    if(!r||!r.id) return;
+    var v=viejos[r.id];
+    if(!v&&!r._anio) r._anio=y;
+    if(v&&JSON.stringify(v)===JSON.stringify(r)) return;
+    if(!t[r.id]) t[r.id]={b:v||null};
+    hay=true;
+  });
+  if(!hay) return true;
+  if(!syncEsc("sync_pend",y,pend)) return false;
+  syncProgramar();
+  return true;
+}
+// Borrado definitivo (hoy solo vales de caja chica). Llamar después de guardar la lista.
+function syncBorrar(lsKey,id){
+  var y=EJERCICIO, pend=syncLeer("sync_pend",y,{}), t=pend[lsKey]||(pend[lsKey]={});
+  t[id]={borrar:true};
+  syncEsc("sync_pend",y,pend); syncProgramar();
+}
+function syncProgramar(ms){ clearTimeout(_syncTimer); _syncTimer=setTimeout(function(){ syncSubir(); },ms||800); }
+function syncEnCola(fn){ var p=_syncCola.then(fn,fn); _syncCola=p.catch(function(){}); return p; }
+async function syncSesion(){
+  initSupa(); if(!supa) return false;
+  try{ var s=await supa.auth.getSession(); return !!(s&&s.data&&s.data.session); }catch(e){ return false; }
+}
+// Combina los cambios de esta computadora con los de la nube.
+function syncCombinar(base,loc,nube){
+  if(!base) return loc;
+  var out=Object.assign({},nube), ks={};
+  [base,loc].forEach(function(o){ Object.keys(o).forEach(function(k){ks[k]=1;}); });
+  Object.keys(ks).forEach(function(k){
+    var cb=syncCanon(base[k]), cl=syncCanon(loc[k]);
+    if(cl===cb) return;                       // aquí no cambió: vale la nube
+    var cn=syncCanon(nube[k]);
+    if(cn!==cb&&cn!==cl&&Array.isArray(loc[k])&&Array.isArray(nube[k])){
+      // los dos agregaron o quitaron renglones (ej. facturas, fotos): se juntan
+      var bs=(Array.isArray(base[k])?base[k]:[]).map(syncCanon), ls=loc[k].map(syncCanon);
+      var l=nube[k].filter(function(x){var c=syncCanon(x);return bs.indexOf(c)<0||ls.indexOf(c)>=0;}), ns=l.map(syncCanon);
+      loc[k].forEach(function(x,i){ if(bs.indexOf(ls[i])<0&&ns.indexOf(ls[i])<0) l.push(x); });
+      out[k]=l; return;
+    }
+    if(loc[k]===undefined) delete out[k]; else out[k]=loc[k];
+  });
+  return out;
+}
+function syncAviso(html){
+  var d=document.getElementById("sync-aviso");
+  if(!d){ d=document.createElement("div"); d.id="sync-aviso";
+    d.style.cssText="position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:99999;max-width:560px;background:#fffbeb;border:2px solid #b45309;border-radius:10px;padding:14px 18px;font-size:13px;line-height:1.5;color:#451a03;box-shadow:0 8px 30px rgba(0,0,0,.25);";
+    d.innerHTML="<div></div><button class='btn bvino' style='margin-top:10px;' onclick='this.parentNode.remove()'>Entendido</button>";
+    document.body.appendChild(d); }
+  var p=document.createElement("p"); p.style.margin="0 0 6px"; p.innerHTML=html; d.firstChild.appendChild(p);
+}
+// ¿Otro equipo ya usó el folio de un documento nuevo? Se cambia al siguiente
+// libre, también en los registros de esta computadora que lo citan.
+async function syncFolios(y){
+  var pend=syncLeer("sync_pend",y,{});
+  for(var i=0;i<SYNC_FOLIO_UNICO.length;i++){
+    var k=SYNC_FOLIO_UNICO[i], t=pend[k]||{};
+    var nuevos=syncLeer(k,y,[]).filter(function(r){return t[r.id]&&t[r.id].b===null&&r.folio;});
+    if(!nuevos.length) continue;
+    var ocupados={};
+    for(var a=0;a<nuevos.length;a+=50){
+      var fs=nuevos.slice(a,a+50).map(function(r){return r.folio;});
+      var q=await supa.from(SYNC_AUTO_TABLAS[k]).select('id,folio:data->>folio').in('data->>folio',fs);
+      if(q.error) throw new Error(q.error.message);
+      (q.data||[]).forEach(function(r){ (ocupados[r.folio]=ocupados[r.folio]||[]).push(r.id); });
+    }
+    for(var n=0;n<nuevos.length;n++){
+      var r=nuevos[n];
+      if(!(ocupados[r.folio]||[]).some(function(id){return id!==r.id;})) continue;
+      var m=String(r.folio).match(/^(.*-)(\d+)$/); if(!m) continue;
+      var u=await supa.from(SYNC_AUTO_TABLAS[k]).select('folio:data->>folio').like('data->>folio',m[1]+'%').order('data->>folio',{ascending:false}).limit(1000);
+      if(u.error) throw new Error(u.error.message);
+      var max=0;
+      (u.data||[]).concat(syncLeer(k,y,[])).forEach(function(x){ var f=String(x.folio||""); if(f.indexOf(m[1])===0&&/^\d+$/.test(f.slice(m[1].length))) max=Math.max(max,parseInt(f.slice(m[1].length),10)); });
+      var nuevo=m[1]+String(max+1).padStart(m[2].length,"0");
+      syncCambiarFolio(y,k,r.id,r.folio,nuevo);
+      syncAviso("🔢 Otro usuario registró al mismo tiempo el folio <b>"+hiEsc(r.folio)+"</b>. Tu documento quedó con el folio <b>"+hiEsc(nuevo)+"</b>. Si ya lo imprimiste, <b>vuelve a imprimirlo</b>.");
+    }
   }
 }
+function syncCambiarFolio(y,lsKey,id,viejo,nuevo){
+  var pend=syncLeer("sync_pend",y,{});
+  var re=new RegExp("(^|[^0-9A-Za-z-])"+viejo.replace(/[-\/\\^$*+?.()|[\]{}]/g,"\\$&")+"(?![0-9-])","g");
+  var cambia=function(v){
+    if(typeof v==="string") return v.replace(re,function(x,p){return p+nuevo;});
+    if(Array.isArray(v)) return v.map(cambia);
+    if(v&&typeof v==="object"){ var o={}; Object.keys(v).forEach(function(k){o[k]=cambia(v[k]);}); return o; }
+    return v;
+  };
+  // Un registro que cita el folio se reconoce por el id del documento renumerado
+  Object.keys(SYNC_AUTO_TABLAS).forEach(function(k){
+    var t=pend[k]||{}, toco=false;
+    var l=syncLeer(k,y,[]).map(function(r){
+      if(!t[r.id]||t[r.id].borrar) return r;
+      if(k===lsKey&&r.id!==id&&r.folio===viejo) return r;
+      var n=cambia(r); if(k===lsKey&&r.id===id) n.folioAnterior=viejo;
+      if(JSON.stringify(n)!==JSON.stringify(r)) toco=true;
+      return n;
+    });
+    if(toco) syncEsc(k,y,l);
+  });
+}
+// Años con cambios por subir en esta computadora
+function syncAniosPend(){
+  var a=[];
+  for(var i=0;i<localStorage.length;i++){ var m=(localStorage.key(i)||"").match(/^sync_pend_(\d{4})$/); if(m) a.push(Number(m[1])); }
+  return a;
+}
+function syncCuantos(){
+  return syncAniosPend().reduce(function(n,y){ var p=syncLeer("sync_pend",y,{}); return n+Object.keys(p).reduce(function(s,k){return s+Object.keys(p[k]).length;},0); },0);
+}
+function syncSubir(){ return syncEnCola(syncSubirYa); }
+async function syncSubirYa(){
+  var res={subidos:0,errores:[]};
+  if(!syncCuantos()) return res;
+  if(!(await syncSesion())){ res.errores.push("sin sesión o sin internet"); return res; }
+  var anios=syncAniosPend();
+  for(var a=0;a<anios.length;a++){
+    var y=anios[a];
+    try{ await syncFolios(y); }
+    catch(e){ res.errores.push("folios: "+e.message); avisoSupabase("revisar folios",e.message); continue; }
+    var ks=Object.keys(syncLeer("sync_pend",y,{}));
+    for(var i=0;i<ks.length;i++){
+      if(!SYNC_AUTO_TABLAS[ks[i]]) continue;
+      try{ res.subidos+=await syncSubirTabla(y,ks[i]); }
+      catch(e){ res.errores.push(SYNC_AUTO_TABLAS[ks[i]]+": "+e.message); avisoSupabase("sincronizar "+SYNC_AUTO_TABLAS[ks[i]],e.message); }
+    }
+  }
+  return res;
+}
+async function syncSubirTabla(y,k){
+  var tabla=SYNC_AUTO_TABLAS[k], ids=Object.keys((syncLeer("sync_pend",y,{})[k])||{}), n=0;
+  for(var a=0;a<ids.length;a+=50){
+    var lote=ids.slice(a,a+50), q=await supa.from(tabla).select('id,data').in('id',lote);
+    if(q.error) throw new Error(q.error.message);
+    var nube={}; (q.data||[]).forEach(function(r){nube[r.id]=r.data;});
+    var t=syncLeer("sync_pend",y,{})[k]||{}, loc={}, filas=[], quitar=[], borrar=[];
+    syncLeer(k,y,[]).forEach(function(r){loc[r.id]=r;});
+    var enviado={};
+    lote.forEach(function(id){
+      var p=t[id]; if(!p) return;
+      if(p.borrar){ borrar.push(id); return; }
+      if(!loc[id]){ quitar.push(id); return; }
+      if(p.b&&!nube[id]){ quitar.push(id); return; } // ya se borró en la nube (ej. Puesta en Marcha)
+      enviado[id]=syncCanon(loc[id]);
+      filas.push({id:id,data:nube[id]?syncCombinar(p.b,loc[id],nube[id]):loc[id]});
+    });
+    if(borrar.length){ var d=await supa.from(tabla).delete().in('id',borrar); if(d.error) throw new Error(d.error.message); }
+    if(filas.length){ var u=await supa.from(tabla).upsert(filas,{onConflict:'id'}); if(u.error) throw new Error(u.error.message); }
+    // Cerrar pendientes. Si el registro volvió a cambiar mientras subía, sigue pendiente.
+    var pend=syncLeer("sync_pend",y,{}), tp=pend[k]||{}, lista=syncLeer(k,y,[]), sub={};
+    filas.forEach(function(f){sub[f.id]=f.data;});
+    lista=lista.filter(function(r){return quitar.indexOf(r.id)<0&&borrar.indexOf(r.id)<0;}).map(function(r){
+      if(!sub[r.id]) return r;
+      if(syncCanon(r)===enviado[r.id]){ delete tp[r.id]; return sub[r.id]; }
+      var m=syncCombinar(JSON.parse(enviado[r.id]),r,sub[r.id]); tp[r.id]={b:sub[r.id]}; return m;
+    });
+    quitar.concat(borrar).forEach(function(id){delete tp[id];});
+    if(!syncEsc(k,y,lista)) throw new Error("no hay espacio en el navegador");
+    pend[k]=tp; if(!Object.keys(tp).length) delete pend[k];
+    if(Object.keys(pend).length) syncEsc("sync_pend",y,pend); else localStorage.removeItem("sync_pend_"+y);
+    n+=filas.length+borrar.length;
+  }
+  return n;
+}
+// Compatibilidad: los guardados ya se anotan en lsSet()
+function syncToSupabase(){ }
 
 // ═══ V301: CATÁLOGOS DESDE LA NUBE ══════════════════════════════
 // Tres catálogos, con tres dueños distintos:
@@ -4448,152 +4617,86 @@ async function pullCatalogos(){
   return n;
 }
 
-async function pullFromSupabase() {
-  initSupa();
-  if(!supa) return 0;
-  _syncPullEnCurso=true; // V214: los lsSet del merge no deben re-subirse
-  try{
-  // V301: los catálogos se bajan primero. Antes vivían escritos dentro
-  // de este archivo (FONDOS_DEF / PROGS_DEF), lo que hacía que cualquier
-  // municipio viera las acciones FORTAMUN de Tlacotalpan.
+// Baja los movimientos del ejercicio activo. completo=false trae solo lo que
+// cambió desde la última vez (requiere migraciones_sql/2026-12-28_sincronizacion.sql).
+function pullFromSupabase(){ return syncEnCola(async function(){
+  if(!(await syncSesion())) return 0;
   await pullCatalogos();
-
-  var tablas = [
-    {tabla:'solicitudes',          ls:'egresos_sols'},
-    {tabla:'requisiciones',        ls:'egresos_reqs'},
-    {tabla:'ordenes_compra',       ls:'egresos_ords'},
-    {tabla:'comprobaciones',       ls:'egresos_comps'},
-    {tabla:'pagos',                ls:'egresos_pagos'},
-    {tabla:'caja_chica',           ls:'egresos_cc'},
-    {tabla:'combustible_facturas', ls:'comb_facturas'},
-    {tabla:'mtto_bitacora',        ls:'mtto_bitacora'},
-    {tabla:'contratos_abiertos',   ls:'egresos_contratos'}, // V364
-    {tabla:'combustible_vales',    ls:'comb_vales'}, // V367
-  ];
-  var total = 0;
-  for (var i=0; i<tablas.length; i++) {
-    var t = tablas[i];
-    try {
-      var res = await supa.from(t.tabla).select('*').order('fecha_registro', {ascending:false});
-      if (!res.error && res.data && res.data.length) {
-        // V211: desenvolver el registro completo de la columna "data" (jsonb).
-        // Filas viejas sin "data" se ignoran (nunca se subieron bien).
-        var filas = res.data.map(function(r){ return r.data || null; })
-                            .filter(function(r){ return r && r.id; });
-        if (!filas.length) continue;
-        // Solo sobreescribir si Supabase tiene datos
-        // Hacer merge: Supabase gana en conflictos de ID
-        var local = lsGet(t.ls, []);
-        var localMap = {};
-        local.forEach(function(r){ localMap[r.id]=r; });
-        var supaIds = filas.map(function(r){ return r.id; });
-        var soloLocal = local.filter(function(r){ return supaIds.indexOf(r.id) < 0; });
-        // V199: preservar campos que Supabase no almacena (fotos, facturas, PDFs)
-        var remotos = filas.map(function(r){
-          var loc = localMap[r.id];
-          if(loc){
-            ["fotos","fotoDesc","facturas","factura","pdfs","archivos"].forEach(function(k){
-              var vacio = r[k]===undefined||r[k]===null||(Array.isArray(r[k])&&r[k].length===0);
-              var tiene = loc[k]!==undefined&&loc[k]!==null&&(!Array.isArray(loc[k])||loc[k].length>0);
-              if(vacio&&tiene) r[k]=loc[k];
-            });
-          }
-          return r;
-        });
-        var merged = remotos.concat(soloLocal);
-        lsSet(t.ls, merged);
-        total += filas.length;
+  await syncSubirYa();
+  return await syncBajarYa(true);
+}); }
+async function syncBajarYa(completo){
+  var y=EJERCICIO, total=0, ks=Object.keys(SYNC_AUTO_TABLAS);
+  for(var i=0;i<ks.length;i++){
+    var k=ks[i], tabla=SYNC_AUTO_TABLAS[k], marca=completo?null:_syncMarcas[tabla];
+    if(!completo&&!marca) continue;
+    try{
+      var filas=[], pag=0, r;
+      do{ // de 1,000 en 1,000: es el máximo que entrega la nube por consulta
+        var q=supa.from(tabla).select('*');
+        if(marca) q=q.gt('actualizado_en',new Date(Date.parse(marca)-15000).toISOString());
+        r=await q.order('fecha_registro',{ascending:false}).order('id').range(pag*1000,pag*1000+999);
+        if(r.error) throw new Error(r.error.message);
+        filas=filas.concat(r.data||[]); pag++;
+      }while((r.data||[]).length===1000);
+      if(EJERCICIO!==y) return total; // cambió de año mientras bajaba
+      filas.forEach(function(f){ if(f.actualizado_en&&(!_syncMarcas[tabla]||f.actualizado_en>_syncMarcas[tabla])) _syncMarcas[tabla]=f.actualizado_en; });
+      var regs=filas.map(function(f){return f.data;}).filter(function(d){return d&&d.id&&syncAnio(d,k)===y;});
+      var pend=(syncLeer("sync_pend",y,{})[k])||{}, local=syncLeer(k,y,[]), loc={}, vistos={}, lista;
+      local.forEach(function(d){loc[d.id]=d;});
+      regs=regs.filter(function(d){ return !(pend[d.id]&&pend[d.id].borrar); }).map(function(d){ vistos[d.id]=1; return pend[d.id]&&loc[d.id]?loc[d.id]:d; });
+      if(completo) lista=local.filter(function(d){return !vistos[d.id]&&pend[d.id];}).concat(regs);
+      else{
+        var nue={}; regs.forEach(function(d){nue[d.id]=d;});
+        regs=regs.filter(function(d){ return !loc[d.id]||syncCanon(d)!==syncCanon(loc[d.id]); });
+        if(!regs.length) continue;
+        lista=regs.filter(function(d){return !loc[d.id];}).concat(local.map(function(d){return nue[d.id]||d;}));
       }
-    } catch(e) { console.warn('Pull error:', t.tabla, e.message); }
+      if(!syncEsc(k,y,lista)) avisoSupabase("descargar "+tabla,"no hay espacio en el navegador; avisa al Administrador");
+      total+=regs.length;
+    }catch(e){ avisoSupabase("descargar "+tabla,e.message,!completo); }
   }
+  if(completo) _syncUltTotal=Date.now();
   return total;
-  }finally{ _syncPullEnCurso=false; }
 }
+// Cada 30 segundos: sube lo pendiente y trae lo de los demás. No toca nada
+// mientras hay una ventana abierta, para no cambiar datos a media captura.
+async function syncRonda(){
+  if(!SE||document.hidden||sessionStorage.getItem("egresos_offline")==="1") return;
+  var ocupado=function(){ return !!document.querySelector(".mo.open"); };
+  await syncEnCola(async function(){
+    await syncSubirYa();
+    if(ocupado()||!(await syncSesion())) return;
+    var sinMarcas=!Object.keys(_syncMarcas).length;
+    if(sinMarcas&&Date.now()-_syncUltTotal<180000) return; // sin la migración: todo, cada 3 minutos
+    var n=await syncBajarYa(sinMarcas||Date.now()-_syncUltTotal>900000);
+    if(n){ uBadges(); if(window._secVisible==="sec-mis-pendientes") rMisPendientes(); }
+  });
+}
+setInterval(function(){ syncRonda().catch(function(e){console.warn("Sincronización:",e.message);}); },30000);
+document.addEventListener("visibilitychange",function(){ if(!document.hidden) syncRonda().catch(function(){}); });
 
-// V210: Sincronización completa manual — sube TODO lo local (incluye
-// registros modificados), baja todo de Supabase y refresca la pantalla actual.
+// Botón 🔄 Sincronizar: sube lo pendiente, baja todo y refresca la pantalla.
 async function sincronizarTodo(){
   var btn=document.getElementById("btn-sync-top");
   if(btn){btn.disabled=true;btn.innerHTML="⏳ Sincronizando…";}
   try{
-    initSupa();
-    if(!supa){toast("Sin conexión a Supabase — verifica tu internet","err");return;}
-    // 1) SUBIR todo lo local (upsert sin ignoreDuplicates: también actualiza modificados)
-    var tablasSync=[
-      {ls:'egresos_sols',  tabla:'solicitudes'},
-      {ls:'egresos_reqs',  tabla:'requisiciones'},
-      {ls:'egresos_ords',  tabla:'ordenes_compra'},
-      {ls:'egresos_comps', tabla:'comprobaciones'},
-      {ls:'egresos_pagos', tabla:'pagos'},
-      {ls:'egresos_cc',    tabla:'caja_chica'},
-      {ls:'comb_facturas', tabla:'combustible_facturas'},
-      {ls:'mtto_bitacora', tabla:'mtto_bitacora'},
-      {ls:'egresos_contratos', tabla:'contratos_abiertos'},
-      {ls:'comb_vales', tabla:'combustible_vales'}
-    ];
-    var subidos=0;
-    var errores=[];
-    for(var i=0;i<tablasSync.length;i++){
-      var t=tablasSync[i];
-      try{
-        var datos=lsGet(t.ls,[]);
-        if(datos.length){
-          // V211: registro completo en columna "data" (jsonb)
-          var envueltos=datos.map(function(r){return {id:r.id, data:r};});
-          var res=await supa.from(t.tabla).upsert(envueltos,{onConflict:'id'});
-          if(!res.error) subidos+=datos.length;
-          else{console.warn("Sync subir:",t.tabla,res.error.message);errores.push(t.tabla+": "+res.error.message);}
-        }
-      }catch(e){console.warn("Sync subir:",t.tabla,e.message);errores.push(t.tabla+": "+e.message);}
-    }
-    // 2) BAJAR todo de Supabase (merge existente: preserva adjuntos locales)
-    var bajados=await pullFromSupabase();
-    // 3) REFRESCAR la pantalla actual para que los cambios se vean de inmediato
+    if(!(await syncSesion())){toast("Sin conexión a la nube — verifica tu internet","err");return;}
+    var s=await syncSubir(), bajados=await pullFromSupabase();
     uBadges();
     var secAct=document.querySelector(".sec.active");
     if(secAct) showSec(secAct.id,null);
-    if(errores.length){
-      toast("⚠️ Sincronizado con errores — "+subidos+" subido(s), "+bajados+" descargado(s).\nPrimer error: "+errores[0],"err");
-    } else {
-      toast("✔ Sincronizado — "+subidos+" registro(s) subido(s), "+bajados+" descargado(s)","ok");
-    }
+    var faltan=syncCuantos();
+    if(s.errores.length||faltan) toast("Quedan "+faltan+" registro(s) por subir. "+(s.errores[0]||""),"err");
+    else toast("✔ Sincronizado — "+s.subidos+" registro(s) subido(s), "+bajados+" descargado(s)","ok");
   }catch(e){
     toast("Error al sincronizar: "+e.message,"err");
   }finally{
     if(btn){btn.disabled=false;btn.innerHTML="🔄 Sincronizar";}
   }
 }
-
-async function migrarDatos() {
-  initSupa();
-  if(!supa){ toast("Supabase no disponible. Recarga la página e intenta de nuevo.","err"); return 0; }
-  var tablas = [
-    {ls:'egresos_sols',  tabla:'solicitudes'},
-    {ls:'egresos_reqs',  tabla:'requisiciones'},
-    {ls:'egresos_ords',  tabla:'ordenes_compra'},
-    {ls:'egresos_comps', tabla:'comprobaciones'},
-    {ls:'egresos_pagos', tabla:'pagos'},
-    {ls:'egresos_cc',    tabla:'caja_chica'},
-    {ls:'comb_facturas', tabla:'combustible_facturas'},
-    {ls:'mtto_bitacora', tabla:'mtto_bitacora'},
-    {ls:'egresos_contratos', tabla:'contratos_abiertos'},
-    {ls:'comb_vales', tabla:'combustible_vales'},
-  ];
-  var total = 0;
-  for (var i=0; i<tablas.length; i++) {
-    var t = tablas[i];
-    var datos = lsGet(t.ls, []);
-    if (datos.length) {
-      // V211: registro completo en columna "data" (jsonb); actualiza también existentes
-      var envueltosM = datos.map(function(r){return {id:r.id, data:r};});
-      var res = await supa.from(t.tabla).upsert(envueltosM, {onConflict:'id'});
-      if (!res.error) { total += datos.length; console.log('Migrado:', t.tabla, datos.length); }
-      else console.warn('Error:', t.tabla, res.error.message);
-    }
-  }
-  toast('Migración completa: ' + total + ' registros subidos a Supabase', 'ok');
-  return total;
-}
+// Botón de Catálogos: igual que Sincronizar (antes subía toda la copia local)
+async function migrarDatos(){ return sincronizarTodo(); }
 
 // ============================================================
 // USUARIOS Y PERFILES
@@ -6289,7 +6392,7 @@ function imprimirVistoBueno(s, win){
 var EJERCICIO_ACTUAL=new Date().getFullYear();
 var EJERCICIO=parseInt(sessionStorage.getItem("egresos_ejercicio")||EJERCICIO_ACTUAL,10)||EJERCICIO_ACTUAL;
 // Datos transaccionales: un "cajón" por año. Catálogos y usuarios: compartidos.
-var CLAVES_ANUALES=["egresos_sols","egresos_reqs","egresos_ords","egresos_comps","egresos_pagos","egresos_cc","egresos_bits","egresos_reembolsos","egresos_auditoria","egresos_folio","comb_facturas","mtto_bitacora","egresos_contratos","comb_vales"];
+var CLAVES_ANUALES=["egresos_sols","egresos_reqs","egresos_ords","egresos_comps","egresos_pagos","egresos_cc","egresos_bits","egresos_reembolsos","egresos_auditoria","egresos_folio","comb_facturas","mtto_bitacora","egresos_contratos","comb_vales","sync_pend"];
 function kAnio(k){return CLAVES_ANUALES.indexOf(k)>=0?k+"_"+EJERCICIO:k;}
 (function migrarClavesEjercicio(){
   CLAVES_ANUALES.forEach(function(k){
@@ -6303,7 +6406,7 @@ function kAnio(k){return CLAVES_ANUALES.indexOf(k)>=0?k+"_"+EJERCICIO:k;}
   });
 })();
 function lsGet(k,d){try{var v=localStorage.getItem(kAnio(k));return v?JSON.parse(v):d;}catch(e){return d;}}
-function lsSet(k,v){try{localStorage.setItem(kAnio(k),JSON.stringify(v));if(typeof syncAutoProgramar==="function")syncAutoProgramar(k);return true;}catch(e){return false;}}
+function lsSet(k,v){try{if(typeof syncAnotar==="function"&&!syncAnotar(k,v))return false;localStorage.setItem(kAnio(k),JSON.stringify(v));return true;}catch(e){return false;}} // V371: anota solo lo que cambió
 // V201: uso aproximado del localStorage en KB (límite típico del navegador ~5120 KB)
 function lsUsoKB(){
   var t=0;
@@ -6460,6 +6563,7 @@ function cambiarEjercicio(anio){
 function aplicarEjercicio(anio){
   EJERCICIO=anio;
   try{sessionStorage.setItem("egresos_ejercicio",String(anio));}catch(e){}
+  _syncMarcas={}; pullFromSupabase().then(function(){ if(EJERCICIO===anio){ uBadges(); if(window._secVisible) showSec(window._secVisible,null); } }).catch(function(){}); // V371
   actualizarUIEjercicio();
   if(typeof uBadges==="function") try{uBadges();}catch(e){}
   if(window._secVisible) showSec(window._secVisible,null);
@@ -11953,6 +12057,7 @@ function ccEliminarGasto(id){
   var cc=getCajaChica();
   var gasto=cc.filter(function(g){return g.id===id;})[0];
   setCajaChica(cc.filter(function(g){return g.id!==id;}));
+  syncBorrar("egresos_cc",id); // V371: también en la nube
   // Revertir solicitud a COMPLEMENTADO
   if(gasto){
     var sols=getSols();
