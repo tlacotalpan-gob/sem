@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Sistema de Egresos — versión V376  ·  29 de diciembre de 2026
+  Sistema de Egresos — versión V378  ·  29 de diciembre de 2026
   Cambios respecto a V300:
     V301 · errores de Supabase visibles (avisoSupabase) · Fondos de solo lectura
     V302 · catálogos leídos desde Supabase, ya no escritos en este archivo
@@ -192,13 +192,18 @@
            y caja entraban como PZA) y, si no está en la lista, se respeta la de la factura; el precio conserva hasta 6 decimales
            y cada renglón se redondea a centavos, así el subtotal y el IVA son los de la factura (a lo más queda 1 centavo de
            redondeo del emisor en «otros»). Los importes se imprimen siempre con dos decimales.
+    V377 · Perfiles (OM.1, AR5): el SOLICITANTE ya no abre el Expediente (ve su solicitud, la autorización y sus comprobaciones);
+           perfiles nuevos OFICIAL MAYOR (adquisiciones y parque vehicular, sin pagos) y ALMACÉN (recepción y sus solicitudes, sin expedientes).
+           Firmas 2027: Contador David Villalba; bitácora de combustible = Director del área y Oficial Mayor (CB.8).
+    V378 · AL.1 (5I): Almacén → productos por categoría con partida y existencia mínima, importación desde Excel/CSV y conteo
+           inicial por fondo (cuenta uno, verifica otro). Tablas almacen_productos y almacen_movimientos (migración 2026-12-29).
 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js" async></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sistema de Egresos V376 - H. Ayuntamiento de Tlacotalpan</title>
+<title>Sistema de Egresos V378 - H. Ayuntamiento de Tlacotalpan</title>
 <style>
 /* ─── TOKENS ──────────────────────────────────────────────── */
 :root{
@@ -2695,7 +2700,7 @@ tr:last-child td{border-bottom:none;}
   <h2>🚀 Puesta en Marcha<button class="mo-close" onclick="cm('m-arranque')">✕ Cancelar</button></h2>
   <div style="background:#fef2f2;border:1px solid #fecaca;border-left:4px solid #dc2626;border-radius:8px;padding:12px;font-size:12px;line-height:1.6;margin-bottom:14px;">
     <b>⚠️ Esta acción es definitiva.</b> Se descargará un respaldo y después se borrarán TODAS las solicitudes,
-    requisiciones, órdenes de compra, recepciones, órdenes de pago, gastos de caja chica, nóminas y bitácoras
+    requisiciones, órdenes de compra, recepciones, órdenes de pago, gastos de caja chica, nóminas, bitácoras y <b>existencias de almacén</b>
     — del navegador <b>y</b> de Supabase. Los catálogos se conservan. Los archivos de prueba en Storage
     pueden limpiarse después desde el panel de Supabase.
   </div>
@@ -2926,6 +2931,8 @@ tr:last-child td{border-bottom:none;}
         <option>TESORERO</option>
         <option>CONTADOR</option>
         <option>AUTORIZADOR</option>
+        <option>OFICIAL MAYOR</option>
+        <option>ALMACÉN</option>
         <option>PARQUE VEHICULAR</option>
         <option>ADMINISTRADOR</option>
       </select>
@@ -2965,6 +2972,8 @@ tr:last-child td{border-bottom:none;}
         <option>TESORERO</option>
         <option>CONTADOR</option>
         <option>AUTORIZADOR</option>
+        <option>OFICIAL MAYOR</option>
+        <option>ALMACÉN</option>
         <option>PARQUE VEHICULAR</option>
         <option>ADMINISTRADOR</option>
       </select>
@@ -3220,6 +3229,63 @@ tr:last-child td{border-bottom:none;}
     </div>
   </div>
 </div>
+<!-- V378 (AL.1, sección 5I): almacén — productos, mínimos y conteo inicial -->
+<div class="sec" id="sec-almacen">
+  <div class="sec-hdr">
+    <div class="sec-hdr-txt"><h3>📦 Almacén</h3><p id="alm-sub">Productos y existencias</p></div>
+    <div id="alm-botones" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+  </div>
+  <div id="alm-aviso"></div>
+  <div class="card">
+    <div class="fb" style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap;">
+      <input type="text" id="alm-q" placeholder="Buscar clave o producto..." oninput="rAlmacen()" style="flex:1;min-width:220px;">
+      <select id="alm-f-cat" onchange="rAlmacen()"></select>
+      <select id="alm-f-est" onchange="rAlmacen()"><option value="A">Solo activos</option><option value="BAJO">En el mínimo o abajo</option><option value="SC">Sin conteo inicial</option><option value="I">Inactivos</option></select>
+    </div>
+    <div class="tw"><table>
+      <thead><tr><th>Clave</th><th>Producto</th><th>Categoría</th><th>Partida</th><th style="text-align:right;">Mínimo</th><th style="text-align:right;">Existencia</th><th style="text-align:center;">Acciones</th></tr></thead>
+      <tbody id="alm-tbody"></tbody>
+    </table></div>
+  </div>
+</div>
+
+<div class="mo" id="m-almprod"><div class="md" style="max-width:640px;">
+  <h2><span id="almp-tit">➕ Nuevo producto</span><button class="mo-close" onclick="cm('m-almprod')">✕ Cancelar</button></h2>
+  <input type="hidden" id="almp-id">
+  <div class="fg">
+    <div class="fi"><label>Categoría *</label><select id="almp-cat" onchange="almCatCambio()"></select></div>
+    <div class="fi"><label>Unidad *</label><select id="almp-um"></select></div>
+    <div class="fi full"><label>Producto *</label><input type="text" id="almp-nombre" maxlength="150" placeholder="Ej. HOJAS BLANCAS TAMAÑO CARTA, PAQUETE DE 500" style="text-transform:uppercase;"></div>
+    <div class="fi full"><label>Partida *</label><select id="almp-partida"></select></div>
+    <div class="fi"><label>Existencia mínima *</label><input type="number" id="almp-min" min="0" step="any" placeholder="Ej. 10">
+      <div style="font-size:10.5px;color:var(--text3);margin-top:2px;">Al llegar a esta cantidad, el producto sale como faltante.</div></div>
+  </div>
+  <div class="mf"><button class="btn bo" onclick="cm('m-almprod')">Cancelar</button><button class="btn bp" id="almp-btn" onclick="almGuardarProd()">💾 Guardar</button></div>
+</div></div>
+
+<div class="mo" id="m-almconteo"><div class="md md-xl">
+  <h2>🧮 Conteo inicial de almacén<button class="mo-close" onclick="almConteoCerrar()">✕ Cancelar</button></h2>
+  <div class="fg" style="margin-bottom:10px;">
+    <div class="fi"><label>Fondo con que se compró *</label><select id="almc-fondo" onchange="almConteoFondo()"></select></div>
+    <div class="fi"><label>Fecha del conteo *</label><input type="date" id="almc-fecha"></div>
+    <div class="fi"><label>Contó *</label><input type="text" id="almc-conto" style="text-transform:uppercase;"></div>
+    <div class="fi"><label>Verificó (otra persona) *</label><input type="text" id="almc-verifico" style="text-transform:uppercase;"></div>
+    <div class="fi"><label>Ver categoría</label><select id="almc-cat" onchange="almConteoFiltrar()"></select></div>
+  </div>
+  <div style="font-size:11.5px;color:var(--text2);margin-bottom:8px;">Escribe lo que hay físicamente. Pon 0 si no hay. Lo que dejes vacío no se guarda. El costo es opcional.</div>
+  <div class="tw" style="max-height:46vh;overflow:auto;"><table>
+    <thead><tr><th>Clave</th><th>Producto</th><th>Unidad</th><th style="text-align:right;">Cantidad contada</th><th style="text-align:right;">Costo unitario con IVA</th></tr></thead>
+    <tbody id="almc-tbody"></tbody>
+  </table></div>
+  <div class="mf"><button class="btn bo" onclick="almConteoCerrar()">Cancelar</button><button class="btn bp" onclick="almConteoGuardar()">💾 Guardar conteo</button></div>
+</div></div>
+
+<div class="mo" id="m-almimport"><div class="md" style="max-width:640px;">
+  <h2>📥 Resultado de la importación<button class="mo-close" onclick="cm('m-almimport')">✕ Cerrar</button></h2>
+  <div id="almi-res" style="font-size:12px;line-height:1.6;"></div>
+  <div class="mf"><button class="btn bp" onclick="cm('m-almimport')">Aceptar</button></div>
+</div></div>
+
 <!-- V373 (OM.7a): catálogo de firmantes por ejercicio -->
 <div class="sec" id="sec-firmantes">
   <div class="sec-hdr">
@@ -4234,7 +4300,7 @@ function abrirArranque(){
   document.getElementById("arr-conf").value="";
   om("m-arranque");
 }
-var TABLAS_TRANSACCIONALES=["solicitudes","requisiciones","ordenes_compra","comprobaciones","pagos","caja_chica","combustible_facturas","mtto_bitacora","contratos_abiertos","combustible_vales","nomina_recibos","reembolsos","bitacora_autorizaciones","bitacoras_actividades"];
+var TABLAS_TRANSACCIONALES=["solicitudes","requisiciones","ordenes_compra","comprobaciones","pagos","caja_chica","combustible_facturas","mtto_bitacora","contratos_abiertos","combustible_vales","nomina_recibos","reembolsos","bitacora_autorizaciones","bitacoras_actividades","almacen_movimientos"];
 async function ejecutarArranque(){
   var pin=(document.getElementById("arr-pin").value||"").trim();
   var conf=(document.getElementById("arr-conf").value||"").trim().toUpperCase();
@@ -4357,7 +4423,8 @@ var SYNC_AUTO_TABLAS={
   'egresos_contratos':'contratos_abiertos',// V364 (CB.1)
   'comb_vales':'combustible_vales', // V367 (CV.2)
   'egresos_reembolsos':'reembolsos','egresos_auditoria':'bitacora_autorizaciones',
-  'egresos_bits':'bitacoras_actividades' // V372 (DA.2)
+  'egresos_bits':'bitacoras_actividades', // V372 (DA.2)
+  'alm_movs':'almacen_movimientos' // V378 (AL.1)
 };
 // Folios con consecutivo propio. OC, vales de entrega y actas toman el número
 // de su requisición o solicitud, por eso no se renumeran aquí.
@@ -4660,6 +4727,7 @@ async function pullCatalogos(){
   try{ if(document.getElementById("part-tbody")) rCatPartidas(); }catch(e){}
 
   // V366 (CV.1): catálogo de vehículos compartido (combustible y mantenimiento)
+  try{ n.almacen = await pullAlmacen(); }catch(e){ avisoSupabase("productos de almacén", e.message); } // V378
   try{ n.vehiculos = await pullVehiculos(); }catch(e){ avisoSupabase("catálogo de vehículos", e.message); }
 
   // V312: matriz de documentos (todas las versiones de todos los ejercicios)
@@ -4775,18 +4843,22 @@ var PM = {
   // sol=Nueva  vis=Visualizar propias  apr=Autorizar  hist=Ver todas  comp=Complementar/Comprobaciones
   // req=Nueva Req  lreq=Modificar Req  adq=Adquisiciones  pag=Pagos  cc=Caja Chica  cfg=Config  comb=Combustible
   // histimp=Importador de gastos históricos (V213)
-  SOLICITANTE:               {sol:true,  vis:true,  apr:false, hist:false, req:false, lreq:false, adq:false, cmp:false, comp:true,  rec:false, pag:false, cc:false,  cfg:false, parque:false, histimp:false},
-  "AUXILIAR ADMINISTRATIVO": {sol:true,  vis:true,  apr:false, hist:true,  req:true,  lreq:true,  adq:true,  cmp:true,  comp:true,  rec:true,  pag:true,  cc:true,   cfg:false, parque:true,  histimp:true, sufv:true, ccrep:true},
+  SOLICITANTE:               {sol:true,  vis:true,  apr:false, hist:false, req:false, lreq:false, adq:false, cmp:false, comp:true,  rec:false, pag:false, cc:false,  cfg:false, parque:false, histimp:false, sinExp:true}, // V377 (AR5): no abre el Expediente
+  "AUXILIAR ADMINISTRATIVO": {sol:true,  vis:true,  apr:false, hist:true,  req:true,  lreq:true,  adq:true,  cmp:true,  comp:true,  rec:true,  pag:true,  cc:true,   cfg:false, parque:true,  histimp:true, sufv:true, ccrep:true, alm:true},
   // V375 (OM.4): TESORERO = suficiencia, pagos, reposiciones de caja chica y consulta; clasificar, requisiciones,
   // órdenes de compra, recepción y vales los hacen los auxiliares (separación de funciones)
   TESORERO:                  {sol:true,  vis:true,  apr:false, hist:true,  req:false, lreq:false, adq:false, cmp:false, comp:false,  rec:false, pag:true,  cc:false,  cfg:false, parque:false, histimp:false, sufv:true, suf:true, ccrep:true},
   AUTORIZADOR:              {sol:true,  vis:true,  apr:true,  hist:true,  req:false, lreq:false, adq:false, cmp:false, comp:true,  rec:false, pag:false, cc:false,  cfg:false, parque:false, histimp:false},
   "PARQUE VEHICULAR":        {sol:true,  vis:true,  apr:false, hist:false, req:false, lreq:false, adq:false, cmp:false, comp:true,  rec:false, pag:false, cc:false,  cfg:false, parque:true,  histimp:false},
-  ADMINISTRADOR:             {sol:true,  vis:true,  apr:true,  hist:true,  req:true,  lreq:true,  adq:true,  cmp:true,  comp:true,  rec:true,  pag:true,  cc:true,   cfg:true,  parque:true,  histimp:true, sufv:true, suf:true, ccrep:true},
+  ADMINISTRADOR:             {sol:true,  vis:true,  apr:true,  hist:true,  req:true,  lreq:true,  adq:true,  cmp:true,  comp:true,  rec:true,  pag:true,  cc:true,   cfg:true,  parque:true,  histimp:true, sufv:true, suf:true, ccrep:true, alm:true, almed:true},
   // V340 (CC.1, decisión D5): el CONTADOR solo ve Reposición del fondo, Relación de comprobación (vales) y consulta;
   // captura el folio de póliza SIGMAVER y la diferencia (CC.7).
-  CONTADOR:                  {sol:false, vis:false, apr:false, hist:false, req:false, lreq:false, adq:false, cmp:false, comp:false, rec:false, pag:false, cc:false,  cfg:false, parque:false, histimp:false, ccrep:true}
-  // sufv = ver la bandeja de Suficiencia · suf = otorgarla o negarla (V314) · ccrep = vales y reposición del fondo revolvente (V340)
+  CONTADOR:                  {sol:false, vis:false, apr:false, hist:false, req:false, lreq:false, adq:false, cmp:false, comp:false, rec:false, pag:false, cc:false,  cfg:false, parque:false, histimp:false, ccrep:true},
+  // V377 (OM.1): el OFICIAL MAYOR lleva adquisiciones y parque vehicular; no paga ni registra pólizas (art. 10 Bis)
+  "OFICIAL MAYOR":           {sol:true,  vis:true,  apr:false, hist:true,  req:false, lreq:false, adq:true,  cmp:false, comp:true,  rec:false, pag:false, cc:false,  cfg:false, parque:true,  histimp:false, alm:true, almed:true},
+  // V377 (OM.1): ALMACÉN solo registra la recepción y hace sus solicitudes; no abre expedientes (Erendira, 29 dic 2026)
+  "ALMACÉN":                 {sol:true,  vis:true,  apr:false, hist:true,  req:false, lreq:false, adq:false, cmp:false, comp:false, rec:true,  pag:false, cc:false,  cfg:false, parque:false, histimp:false, soloRec:true, sinExp:true, alm:true, almed:true}
+  // sufv = ver la bandeja de Suficiencia · suf = otorgarla o negarla (V314) · ccrep = vales y reposición del fondo revolvente (V340) · alm = ver almacén · almed = editarlo (V378)
 };
 
 // ============================================================
@@ -4921,6 +4993,11 @@ function expFinal(s,dx){
 // corregir sus solicitudes rechazadas (30 días) y comprobar lo pagado.
 var MP_ETA={1:"1 · Solicitud",2:"2 · Adquisición",3:"3 · Pago",4:"4 · Comprobación"};
 var _mpFiltro=0;
+// V377 (AR5): el solicitante comprueba desde la bandeja 4, no desde el Expediente
+function compIrBandeja(folio){
+  _bandTab[4]="pc"; showSec("sec-band-4",null);
+  var q=document.getElementById("band-4-q"); if(q){ q.value=folio||""; bandRender(4); }
+}
 function expPendientes(s){
   var A=expArmar(s), pend=A.pend.slice(), mio=!!(SE&&s.registrador===SE.nombre);
   if(mio&&s.estado==="RECHAZADO"){
@@ -4928,7 +5005,7 @@ function expPendientes(s){
     if(!(dias>30)) pend.push(expP(1,"✏️ Corregir y reenviar",function(){abrirEdit(s.id);}));
   }
   if(mio&&s.nota!=="Importación histórica"&&expEtapa(s,A.dx)==="PAGADO · POR COMPROBAR")
-    pend.push(expP(4,"📎 Comprobar",function(){expIr("sol",s.id);}));
+    pend.push(expP(4,"📎 Comprobar",function(){ if(SE.p.sinExp) compIrBandeja(s.folio); else expIr("sol",s.id); }));
   return {dx:A.dx,pend:pend};
 }
 // V345: el perfil SOLICITANTE no ve importes ni nombres de proveedores en ninguna
@@ -4986,7 +5063,7 @@ function rMisPendientes(){
   }).sort(function(a,b){ return b.dias-a.dias||(a.s.folio||"").localeCompare(b.s.folio||""); }); // más antiguo primero
   tb.innerHTML=lista.length?lista.map(function(x){
     var s=x.s, et=expEtapa(s,x.dx);
-    return "<tr style='cursor:pointer;' onclick=\"expIr('sol','"+s.id+"')\" title='Abrir el expediente'>"
+    return "<tr style='cursor:pointer;' onclick=\"expIr('sol','"+s.id+"')\" title='"+(SE.p.sinExp?"Ver la solicitud":"Abrir el expediente")+"'>"
       +"<td><b style='color:var(--vino);'>"+hiEsc(s.folio)+"</b><div style='font-size:10px;color:var(--text3);'>"+hiEsc(s.fecha||"")+"</div></td>"
       +"<td style='font-size:11px;white-space:nowrap;'"+(x.dias>15?" class='mp-viejo'":"")+">"+(x.dias===0?"hoy":x.dias===1?"1 día":x.dias+" días")+"</td>"
       +"<td style='font-size:11px;'>"+hiEsc(s.area||"")+"</td>"
@@ -5018,6 +5095,7 @@ var BAND={
 var BAND_PRONTO={ // V339: «En trámite» ya funciona (MN.10)
   prox:"Se activa con el paso MN.12 (plazo de comprobación de 10 días hábiles).", ven:"Se activa con el paso MN.12 (plazo de comprobación de 10 días hábiles).",
   dev:"Se activa con el paso MN.12 (devolver una comprobación para corrección)."};
+var BAND_ALM={1:"mis",2:"rec"}; // V377: única pestaña que ve Almacén en cada bandeja
 var _bandTab={1:"aut",2:"for",3:"pp",4:"pc"};
 // Tareas de un expediente: {clave de pestaña: [detalles]}
 function bandTareas(s,dx){
@@ -5086,6 +5164,15 @@ function bandAcciones(n,tab,s,dx){
         if(c) acc.push(expP(4,"📷 Subir fotos "+o.folio,function(){compAbrirUnif(c.id,"foto");}));
       });
     }
+    // V377 (AR5): lo demás que el solicitante comprobaba desde el Expediente
+    if(falta.some(function(d){return expDocClave(d)==="bitacora";})){
+      dx.ords.forEach(function(o){
+        var c=dx.comps.filter(function(z){return z.ordId===o.id;})[0];
+        if(c) acc.push(expP(4,"📋 Llenar bitácora "+o.folio,function(){compAbrirUnif(c.id,"bit");}));
+      });
+    }
+    if(SE.p.sinExp&&falta.indexOf("INE del beneficiario")>=0&&!acc.some(function(a){return /recibo \/ INE/.test(a.label);}))
+      acc.push(expP(4,"📎 Subir recibo / INE",function(){ expSubirDoc(s.id,"Recibo firmado + INE",function(){bandRender(4);}); }));
   }
   return acc;
 }
@@ -5183,10 +5270,11 @@ function bandRender(n){
   _expAcc=[];
   var v=function(id){return ((document.getElementById("band-"+n+"-"+id)||{value:""}).value||"").trim();};
   var q=v("q").toUpperCase(), area=v("area"), fuente=v("fuente"), de=v("de"), a=v("a");
+  if(SE.p.soloRec&&BAND_ALM[n]) _bandTab[n]=BAND_ALM[n]; // V377: Almacén solo ve sus solicitudes y las recepciones
   var tab=_bandTab[n], filas=[];
   var C=bandCalcular({q:q,area:area,fuente:fuente,de:de,a:a}), cuenta=C.cuenta; // V354 (CF.10): el mismo cálculo que el menú
   C.lista.forEach(function(x){ if(x.t[tab]) filas.push({s:x.s,dx:x.dx,det:x.t[tab]}); });
-  document.getElementById("band-"+n+"-tabs").innerHTML=BAND[n].tabs.map(function(x){
+  document.getElementById("band-"+n+"-tabs").innerHTML=BAND[n].tabs.filter(function(x){return !SE.p.soloRec||x[0]===BAND_ALM[n];}).map(function(x){
     var nC=BAND_PRONTO[x[0]]?0:cuenta[x[0]]; // V355 (CF.11): pendientes en rojo; en 0, atenuada; las de consulta, neutras
     return "<button class='band-tab"+(x[0]===tab?" sel":"")+(!nC?" cero":BAND_INFO[x[0]]?"":" con")+"' onclick=\"bandTab("+n+",'"+x[0]+"')\">"+x[1]+"<span class='c'>"+(BAND_PRONTO[x[0]]?"—":cuenta[x[0]])+"</span></button>";
   }).join("");
@@ -5204,7 +5292,10 @@ function bandRender(n){
   var MAX=300, total=filas.length; filas=filas.slice(0,MAX);
   tb.innerHTML=filas.length?filas.map(function(x){
     var s=x.s, acc=bandAcciones(n,tab,s,x.dx);
-    acc.push(expP(n,"📁 Expediente",function(){expIr("sol",s.id);})); // botón visible (ya no se abre con clic en el renglón)
+    if(SE.p.sinExp){ // V377 (AR5)
+      acc.push(expP(n,"👁️ Ver solicitud",function(){verDet(s.id);}));
+      acc.push(expP(n,"🖨️ Solicitud",function(){rqAbrirVentana(buildSolicitudOficio(s));}));
+    } else acc.push(expP(n,"📁 Expediente",function(){expIr("sol",s.id);})); // botón visible (ya no se abre con clic en el renglón)
     return "<tr>"
       +"<td style='white-space:nowrap;'><b style='color:var(--vino);'>"+hiEsc(s.folio)+"</b></td>"
       +"<td style='font-size:11px;white-space:nowrap;'>"+hiEsc(s.fecha||"")+"</td>"
@@ -5585,6 +5676,7 @@ function expVista(v){
 }
 function rExpediente(){
   var tb=document.getElementById("exp-tbody"); if(!tb||!SE) return;
+  if(SE.p.sinExp){ tb.innerHTML=""; var _d=document.getElementById("exp-detalle"); _d.innerHTML=""; _d.style.display="none"; return; } // V377 (AR5)
   var _w=document.getElementById("exp-doc-wrap"); if(_w) _w.style.display="none"; // V338: vista Por expediente
   var _t=document.getElementById("exp-tabs");
   if(_t){ _t.style.display=SE.p.lreq?"":"none"; [].forEach.call(_t.querySelectorAll(".band-tab"),function(b){ b.classList.toggle("sel",b.dataset.v==="exp"); }); }
@@ -5635,16 +5727,18 @@ function expSolIdDe(tipo,id){
   return "";
 }
 function expBtnIr(tipo,id){
-  if(!(SE&&SE.p&&SE.p.vis)) return "";
+  if(!(SE&&SE.p&&SE.p.vis)||SE.p.sinExp) return ""; // V377 (AR5)
   return "<button class='btn bo btm' title='Ver el expediente completo' onclick=\"event.stopPropagation();expIr('"+tipo+"','"+id+"')\">📁 Expediente</button>";
 }
 function expIr(tipo,id){
   var sid=expSolIdDe(tipo,id);
   if(!sid||!getSols().some(function(s){return s.id===sid;})){ toast("Este registro no está ligado a una solicitud (puede ser anterior al sistema actual)","err"); return; }
+  if(SE&&SE.p&&SE.p.sinExp){ verDet(sid); return; } // V377 (AR5): el solicitante ve su solicitud, no el Expediente
   showSec("sec-expediente",null);
   setTimeout(function(){ expAbrir(sid); },80);
 }
 function expAbrir(solId){
+  if(SE&&SE.p&&SE.p.sinExp){ verDet(solId); return; } // V377 (AR5)
   var s=getSols().find(function(x){return x.id===solId;}); if(!s){toast("Expediente no encontrado","err");return;}
   if(!SE.p.hist&&s.registrador!==SE.nombre){toast("Solo puedes ver tus propios expedientes","err");return;}
   _expSel=solId; _expAcc=[];
@@ -6474,7 +6568,7 @@ function imprimirVistoBueno(s, win){
 var EJERCICIO_ACTUAL=new Date().getFullYear();
 var EJERCICIO=parseInt(sessionStorage.getItem("egresos_ejercicio")||EJERCICIO_ACTUAL,10)||EJERCICIO_ACTUAL;
 // Datos transaccionales: un "cajón" por año. Catálogos y usuarios: compartidos.
-var CLAVES_ANUALES=["egresos_sols","egresos_reqs","egresos_ords","egresos_comps","egresos_pagos","egresos_cc","egresos_bits","egresos_reembolsos","egresos_auditoria","egresos_folio","comb_facturas","mtto_bitacora","egresos_contratos","comb_vales","sync_pend"];
+var CLAVES_ANUALES=["egresos_sols","egresos_reqs","egresos_ords","egresos_comps","egresos_pagos","egresos_cc","egresos_bits","egresos_reembolsos","egresos_auditoria","egresos_folio","comb_facturas","mtto_bitacora","egresos_contratos","comb_vales","alm_movs","sync_pend"];
 function kAnio(k){return CLAVES_ANUALES.indexOf(k)>=0?k+"_"+EJERCICIO:k;}
 (function migrarClavesEjercicio(){
   CLAVES_ANUALES.forEach(function(k){
@@ -6802,8 +6896,8 @@ var NAV = [
     items:[
       {id:"sec-band-1", icon:"📋", label:"1 Solicitud",    perm:"vis", bdg:""},
       {id:"sec-band-2", icon:"🛒", label:"2 Adquisición",  perm:"vis", bdg:""},
-      {id:"sec-band-3", icon:"💳", label:"3 Pago",         perm:"vis", bdg:""},
-      {id:"sec-band-4", icon:"📎", label:"4 Comprobación", perm:"vis", bdg:""},
+      {id:"sec-band-3", icon:"💳", label:"3 Pago",         perm:"vis", permNo:"soloRec", bdg:""},
+      {id:"sec-band-4", icon:"📎", label:"4 Comprobación", perm:"vis", permNo:"soloRec", bdg:""},
     ]
   },
   {
@@ -6873,6 +6967,12 @@ var NAV = [
     ]
   },
   {
+    id:"almacen", icon:"📦", label:"Almacén", // V378 (AL.1)
+    items:[
+      {id:"sec-almacen", icon:"📦", label:"Productos y existencias", perm:"alm", bdg:""},
+    ]
+  },
+  {
     id:"parque", icon:"🚗", label:"Parque Vehicular",
     items:[
       {id:"sec-contratos",     icon:"📑", label:"Contratos abiertos",    perm:"adq",    bdg:""}, // V364 (CB.1)
@@ -6886,7 +6986,7 @@ var NAV = [
   {
     id:"reportes", icon:"📊", label:"Reportes",
     items:[
-      {id:"sec-expediente", icon:"📁", label:"Expediente", perm:"vis", bdg:""}, // V325 · el solicitante ve solo los suyos
+      {id:"sec-expediente", icon:"📁", label:"Expediente", perm:"vis", permNo:"sinExp", bdg:""}, // V325 · el solicitante ve solo los suyos
       {id:"sec-reportes", icon:"🔍", label:"Buscar documento", perm:"lreq", bdg:""},
     ]
   },
@@ -6903,10 +7003,10 @@ var NAV = [
       {id:"sec-usuarios",   icon:"👥", label:"Usuarios",                   perm:"cfg", bdg:""},
       {id:"sec-tipos-gasto",icon:"🏷️", label:"Tipos de Gasto",             perm:"cfg", bdg:""},
       {id:"sec-partidas",   icon:"🔢", label:"Partidas",                   perm:"cfg", bdg:""},
-      {id:"sec-matriz",     icon:"🧾", label:"Matriz de Documentos",       perm:"hist", bdg:""}, // V312: consulta con "hist"; solo el Administrador edita
-      {id:"sec-montos",     icon:"💲", label:"Montos de Contratación",     perm:"hist", bdg:""}, // V313: igual que la matriz
-      {id:"sec-fondo-rev",  icon:"💵", label:"Fondo Revolvente",           perm:"hist", bdg:""}, // V340 (CC.1): consulta con "hist"; edita el Administrador
-      {id:"sec-firmantes",   icon:"✍️", label:"Firmantes", perm:"hist", bdg:""}, // V373 (OM.7a)
+      {id:"sec-matriz",     icon:"🧾", label:"Matriz de Documentos",       perm:"hist", permNo:"soloRec", bdg:""}, // V312: consulta con "hist"; solo el Administrador edita
+      {id:"sec-montos",     icon:"💲", label:"Montos de Contratación",     perm:"hist", permNo:"soloRec", bdg:""}, // V313: igual que la matriz
+      {id:"sec-fondo-rev",  icon:"💵", label:"Fondo Revolvente",           perm:"hist", permNo:"soloRec", bdg:""}, // V340 (CC.1): consulta con "hist"; edita el Administrador
+      {id:"sec-firmantes",   icon:"✍️", label:"Firmantes", perm:"hist", permNo:"soloRec", bdg:""}, // V373 (OM.7a)
       {id:"sec-vehiculos",  icon:"🚗", label:"Catálogo Vehículos",          perm:"parque", bdg:""}, // V366 (CV.1)
       {id:"sec-auditoria",  icon:"🔒", label:"Bitácora de Autorizaciones",  perm:"cfg", bdg:""},
     ]
@@ -6934,16 +7034,20 @@ var NAV2 = [
   {id:"n2-missol", icon:"📋", label:"Mis solicitudes", items:[
     {id:"sec-band-1", icon:"📋", label:"Mis solicitudes", perm:"sol", permNo:"hist", tab:"mis", bdg:""},
   ]},
+  {id:"n2-missol2", icon:"📋", label:"Mis solicitudes", items:[ // V377: Almacén
+    {id:"sec-band-1", icon:"📋", label:"Mis solicitudes", perm:"soloRec", tab:"mis", bdg:""},
+  ]},
   {id:"n2-porcomp", icon:"📎", label:"Por comprobar", items:[
     {id:"sec-band-4", icon:"📎", label:"Por comprobar", perm:"vis", permNo:"hist", tab:"pc", bdg:""},
   ]},
-  {id:"n2-e1", icon:"📋", label:"1 · Solicitud",    items:[{id:"sec-band-1", icon:"📋", label:"1 · Solicitud",    perm:"hist", bdg:"mp1"}]},
+  {id:"n2-e1", icon:"📋", label:"1 · Solicitud",    items:[{id:"sec-band-1", icon:"📋", label:"1 · Solicitud",    perm:"hist", permNo:"soloRec", bdg:"mp1"}]},
   {id:"n2-e2", icon:"🛒", label:"2 · Adquisición",  items:[{id:"sec-band-2", icon:"🛒", label:"2 · Adquisición",  perm:"adq",  bdg:"mp2"}]},
+  {id:"n2-rec", icon:"📦", label:"Recepciones", items:[{id:"sec-band-2", icon:"📦", label:"Recepciones", perm:"rec", permNo:"adq", tab:"rec", bdg:""}]}, // V377: Almacén
   {id:"n2-e3", icon:"💳", label:"3 · Pago",         items:[{id:"sec-band-3", icon:"💳", label:"3 · Pago",         perm:"pag",  bdg:"mp3"}]},
-  {id:"n2-e4", icon:"📎", label:"4 · Comprobación", items:[{id:"sec-band-4", icon:"📎", label:"4 · Comprobación", perm:"hist", bdg:"mp4"}]},
+  {id:"n2-e4", icon:"📎", label:"4 · Comprobación", items:[{id:"sec-band-4", icon:"📎", label:"4 · Comprobación", perm:"hist", permNo:"soloRec", bdg:"mp4"}]},
   // V338 (MN.6c): después del trabajo, la consulta — una sola pantalla «Expedientes» (Por expediente · Por documento)
   {id:"n2-exp", icon:"📁", label:"Expedientes", items:[
-    {id:"sec-expediente", icon:"📁", label:"Expedientes", perm:"vis", bdg:""},
+    {id:"sec-expediente", icon:"📁", label:"Expedientes", perm:"vis", permNo:"sinExp", bdg:""},
   ]},
   {id:"n2-ops", icon:"🧾", label:"Órdenes de pago", items:[ // V359: historial de OP (registrar pago, cancelar)
     {id:"sec-pag-hist", icon:"🧾", label:"Órdenes de pago", perm:"pag", bdg:""},
@@ -6956,6 +7060,9 @@ var NAV2 = [
   {id:"n2-nom", icon:"💼", label:"Nómina", sep:true, items:[
     {id:"sec-nom-importar", icon:"📥", label:"Importar quincena", perm:"pag", bdg:""},
     {id:"sec-nom-periodos", icon:"📊", label:"Quincenas y pagos", perm:"pag", bdg:""},
+  ]},
+  {id:"n2-alm", icon:"📦", label:"Almacén", sep:true, items:[ // V378 (AL.1)
+    {id:"sec-almacen", icon:"📦", label:"Almacén", perm:"alm", bdg:""},
   ]},
   {id:"n2-parque", icon:"🚗", label:"Parque vehicular", sep:true, items:[
     {id:"sec-contratos",     icon:"📑", label:"Contratos abiertos",        perm:"adq",    bdg:""}, // V364 (CB.1)
@@ -6971,10 +7078,10 @@ var NAV2 = [
     {id:"sec-usuarios",    icon:"👥", label:"Usuarios",                   perm:"cfg",     bdg:""},
     {id:"sec-tipos-gasto", icon:"🏷️", label:"Tipos de gasto",             perm:"cfg",     bdg:""},
     {id:"sec-partidas",    icon:"🔢", label:"Partidas",                   perm:"cfg",     bdg:""},
-    {id:"sec-matriz",      icon:"🧾", label:"Matriz de documentos",       perm:"hist",    bdg:""},
-    {id:"sec-montos",      icon:"💲", label:"Montos de contratación",     perm:"hist",    bdg:""},
-    {id:"sec-fondo-rev",   icon:"💵", label:"Fondo revolvente",           perm:"hist",    bdg:""}, // V340 (CC.1)
-    {id:"sec-firmantes",   icon:"✍️", label:"Firmantes", perm:"hist", bdg:""}, // V373 (OM.7a)
+    {id:"sec-matriz",      icon:"🧾", label:"Matriz de documentos",       perm:"hist", permNo:"soloRec",    bdg:""},
+    {id:"sec-montos",      icon:"💲", label:"Montos de contratación",     perm:"hist", permNo:"soloRec",    bdg:""},
+    {id:"sec-fondo-rev",   icon:"💵", label:"Fondo revolvente",           perm:"hist", permNo:"soloRec",    bdg:""}, // V340 (CC.1)
+    {id:"sec-firmantes",   icon:"✍️", label:"Firmantes", perm:"hist", permNo:"soloRec", bdg:""}, // V373 (OM.7a)
     {id:"sec-hist-import", icon:"📥", label:"Importar histórico",         perm:"histimp", bdg:""},
     {id:"sec-auditoria",   icon:"🔒", label:"Bitácora de autorizaciones", perm:"cfg",     bdg:""},
     // Transición hasta MN.8: las pantallas de siempre, solo para el Administrador
@@ -7385,6 +7492,7 @@ var BREADCRUMBS={
   "sec-matriz":           {parent:"Configuración", child:"Matriz de Documentos"},
   "sec-montos":           {parent:"Configuración", child:"Montos de Contratación"},
   "sec-fondo-rev":        {parent:"Configuración", child:"Fondo revolvente"}, // V340
+  "sec-almacen":          {parent:"Almacén", child:"Productos y existencias"}, // V378
   "sec-firmantes":        {parent:"Configuración", child:"Firmantes"}, // V373
   "sec-vehiculos":        {parent:"Parque vehicular", child:"Vehículos"},
   "sec-contratos":        {parent:"Parque vehicular", child:"Contratos abiertos"}, // V364
@@ -7471,6 +7579,7 @@ function showSec(id,el){
   if(id==="sec-matriz")        rMatriz();      // V312
   if(id==="sec-montos")        rMontos();      // V313
   if(id==="sec-fondo-rev")     { FR_ED=false; rFondoRev(); } // V340 (CC.1)
+  if(id==="sec-almacen")       rAlmacen(); // V378
   if(id==="sec-firmantes")     { FIR_ED=false; rFirmantes(); } // V373
   if(id==="sec-vehiculos")     rCatVehiculos();
   if(id==="sec-auditoria")     rAuditoria();
@@ -13559,7 +13668,7 @@ function rCompRecepcion(){
   });
   var tbody=document.getElementById("comp-rec-tbody");
   if(!tbody) return;
-  var esAux=SE.perfil==="AUXILIAR"||SE.perfil==="AUXILIAR ADMINISTRATIVO"||SE.perfil==="ADMINISTRADOR";
+  var esAux=!!SE.p.rec; // V377: quien tiene permiso de recepción (incluye Almacén)
   tbody.innerHTML=ords.length?ords.map(function(o){
     var cls=oCls(o.estado);
     var acciones="";
@@ -17105,7 +17214,7 @@ var FIR_PUESTOS=[ // [clave, puesto, nombre, cargo impreso, dónde firma]
   ["auxFiscales","Auxiliar de Fiscales y Caja chica","LIC. YANIRA GUADALUPE MENDOZA CRUZ","AUXILIAR DE FISCALES Y CAJA CHICA","Orden de compra de Fiscales y reposición: Elabora"],
   ["auxParticipaciones","Auxiliar de Participaciones","LIC. JORGE GABRIEL NARANJO MARTÍNEZ","AUXILIAR DE PARTICIPACIONES","Orden de compra de Participaciones: Elabora"],
   ["auxFortamun","Auxiliar de FORTAMUN","LIC. JORGE GABRIEL NARANJO MARTÍNEZ","AUXILIAR DE FORTAMUN","Orden de compra de FORTAMUN: Elabora"],
-  ["contador","Contador","","CONTADOR","Reposición y arqueo de caja chica: Revisa"]
+  ["contador","Contador","DAVID VILLALBA","CONTADOR","Reposición y arqueo de caja chica: Revisa"]
 ];
 var FIR_ED=false;
 function firAnio(fecha){ var m=String(fecha||"").match(/^(20\d\d)/); return m?Number(m[1]):Number(EJERCICIO); }
@@ -17115,13 +17224,15 @@ function getFirmantesLocal(){ return lsGet("egresos_firmantes",{}); } // {ejerci
 function firBase(ej){
   var loc=getFirmantesLocal();
   if(ej>=FIR_DESDE){
-    if(loc[ej]) return {data:Object.assign(firDefault(),loc[ej].data), guardado:true, usuario:loc[ej].usuario, actualizado_en:loc[ej].actualizado_en};
+    if(loc[ej]) return {data:firCompletar(Object.assign(firDefault(),loc[ej].data)), guardado:true, usuario:loc[ej].usuario, actualizado_en:loc[ej].actualizado_en};
     var prev=Object.keys(loc).map(Number).filter(function(a){return a<ej&&a>=FIR_DESDE;}).sort(function(a,b){return b-a;})[0];
-    if(prev) return {data:Object.assign(firDefault(),JSON.parse(JSON.stringify(loc[prev].data))), guardado:false};
+    if(prev) return {data:firCompletar(Object.assign(firDefault(),JSON.parse(JSON.stringify(loc[prev].data)))), guardado:false};
   }
   return {data:firDefault(), guardado:false};
 }
 function firP(clave,fecha){ return firBase(firAnio(fecha)).data[clave]||{nombre:"",cargo:""}; }
+// V377: si el catálogo se guardó antes de conocer al Contador, se usa el nombre precargado
+function firCompletar(d){ if(d.contador&&!d.contador.nombre) d.contador=Object.assign({},d.contador,{nombre:firDefault().contador.nombre}); return d; }
 function firAuxiliar(fondo){
   var f=String(fondo||"").toUpperCase();
   return /FORTAMUN/.test(f)?"auxFortamun":/PARTICIPACION|HIDROCARBURO/.test(f)?"auxParticipaciones":/FISCAL|CAJA/.test(f)?"auxFiscales":"";
@@ -17139,7 +17250,7 @@ function firBloque(formato,fecha,c){
     BITACORA:[["Solicita",dir],["Vo. Bo.","oficial"]],
     BITACORA_ACT:[["Realiza",dir],["Vo. Bo.","oficial"]],
     VIATICOS:[["Comisionado",dir],["Recibe","tesorera"]],
-    COMBUSTIBLE:[["Operador",{nombre:"",cargo:"OPERADOR"}],["Director del área",{nombre:"",cargo:"DIRECTOR DEL ÁREA"}]],
+    COMBUSTIBLE:[["Director del área",{nombre:"",cargo:"DIRECTOR DEL ÁREA"}],["Vo. Bo.","oficial"]], // V377 (CB.8)
     OP:[["Elabora","tesorera"],["Autoriza","presidente"],["Autoriza","sindica"],["Autoriza","regidora"]],
     RECIBO:[["Recibí",{nombre:c.recibe||"",cargo:c.cargoRecibe||""}],["Entregó","tesorera"],["Autoriza","presidente"]],
     REPOSICION:[["Elabora","auxFiscales"],["Revisa","contador"],["Autoriza","tesorera"]]
@@ -17194,6 +17305,302 @@ async function pullFirmantes(){
   lsSet("egresos_firmantes",loc);
   try{ if(document.getElementById("sec-firmantes").classList.contains("active")&&!FIR_ED) rFirmantes(); }catch(e){}
   return (r.data||[]).length;
+}
+
+// ═══════════════════════════════════════════════════════════
+// V378 · AL.1 ALMACÉN: PRODUCTOS, MÍNIMOS Y CONTEO INICIAL (sección 5I)
+// ═══════════════════════════════════════════════════════════
+// · Productos: catálogo compartido (tabla almacen_productos, copia local en
+//   egresos_almprod). Se guarda con internet, para no repetir claves.
+// · Movimientos: alm_movs → almacen_movimientos, por ejercicio. La existencia
+//   nunca se escribe: es la suma de los movimientos por producto y fondo.
+// · FORTAMUN no entra al almacén general (su destino no se mezcla).
+// Permisos: alm = consultar · almed = editar productos y contar.
+var ALM_CATS=[ // [categoría, prefijo de la clave, partida sugerida]
+  ["PAPELERÍA","PAP","21101"],["LIMPIEZA","LIM","21601"],["PINTURA","PIN","24901"],["ALUMBRADO","ALU","24601"],["PARQUES Y JARDINES","PYJ",""]
+];
+var ALM_UM=["PZA","CAJA","PAQUETE","BOLSA","BLOCK","KG","LT","GALÓN","CUBETA","MTS","ROLLO","JUEGO","PAR","OTRO"];
+var _almSucio=false, _almFondoAct="";
+function getAlmProds(){ return lsGet("egresos_almprod",[]); }
+function getAlmMovs(){ return lsGet("alm_movs",[]); }
+function almPuedeEditar(){ return !!(SE&&SE.p&&SE.p.almed); }
+function almNorm(v){ return String(v==null?"":v).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim(); }
+function almCat(v){ var n=almNorm(v); return ALM_CATS.filter(function(c){return almNorm(c[0])===n;})[0]||null; }
+function almR(n){ return Math.round((Number(n)||0)*1000)/1000; }
+function almNum(n){ return almR(n).toLocaleString("es-MX",{maximumFractionDigits:3}); }
+function almFondos(){ return getFondos().filter(function(f){return f.activo!==false&&!compEsFortamun(f.nombre);}).map(function(f){return f.nombre;}); }
+/** {prodId:{total, porFondo:{fondo:cantidad}}} · un producto sin movimientos no aparece */
+function almExistencias(){
+  var m={};
+  getAlmMovs().forEach(function(v){
+    var x=m[v.prodId]||(m[v.prodId]={total:0,porFondo:{}}), c=Number(v.cant)||0;
+    x.total=almR(x.total+c); x.porFondo[v.fondo]=almR((x.porFondo[v.fondo]||0)+c);
+  });
+  return m;
+}
+function almFila(p){ return {id:p.id,clave:p.clave,data:p,activo:p.activo!==false,usuario:SE?SE.nombre:""}; }
+function almMsg(e){ return /schema cache|does not exist/i.test(e||"")?"falta aplicar la migración 2026-12-29_crear_almacen.sql en Supabase":e; }
+async function almBajar(){
+  var out=[], n=0;
+  for(;;){ // la nube entrega de 1,000 en 1,000
+    var r=await supa.from("almacen_productos").select("id,clave,data,activo").order("clave").range(n,n+999);
+    if(r.error) throw new Error(almMsg(r.error.message));
+    out=out.concat((r.data||[]).map(function(f){return Object.assign({},f.data||{},{id:f.id,clave:f.clave,activo:f.activo!==false});}));
+    if((r.data||[]).length<1000) return out;
+    n+=1000;
+  }
+}
+// Se llama desde pullCatalogos()
+async function pullAlmacen(){
+  var l=await almBajar(); lsSet("egresos_almprod",l);
+  try{ if(document.getElementById("sec-almacen").classList.contains("active")) rAlmacen(); }catch(e){}
+  return l.length;
+}
+// Baja lo último, aplica fn(lista) → productos que cambian, y los sube. Devuelve true si se guardó.
+async function almGuardarNube(fn){
+  initSupa(); if(!supa||!(await syncSesion())){toast("Se necesita internet para guardar los productos","err");return false;}
+  try{
+    var lista=await almBajar(), cambios=fn(lista);
+    if(!cambios) return false;
+    for(var a=0;a<cambios.length;a+=200){
+      var r=await supa.from("almacen_productos").upsert(cambios.slice(a,a+200).map(almFila),{onConflict:"id"});
+      if(r.error){
+        if(/duplicate key/i.test(r.error.message)) toast("Otra persona guardó productos al mismo tiempo. Inténtalo de nuevo.","err");
+        else avisoSupabase("guardar productos de almacén",almMsg(r.error.message));
+        if(a){ try{ lsSet("egresos_almprod",await almBajar()); }catch(e){} rAlmacen(); }
+        return false;
+      }
+    }
+    lsSet("egresos_almprod",lista); return true;
+  }catch(e){ avisoSupabase("guardar productos de almacén",e.message); return false; }
+}
+function almClaveNueva(lista,cat){
+  var pre=cat[1]+"-", max=lista.reduce(function(m,p){ return String(p.clave).indexOf(pre)===0?Math.max(m,parseInt(String(p.clave).slice(pre.length),10)||0):m; },0);
+  return pre+String(max+1).padStart(3,"0");
+}
+function almNuevo(cat,d){ return Object.assign({id:"AP"+Date.now()+"-"+Math.random().toString(36).slice(2,8)},d,{categoria:cat[0],activo:true}); }
+function almIgual(lista,cat,nombre,id){ return lista.filter(function(p){return p.id!==id&&p.categoria===cat[0]&&almNorm(p.nombre)===almNorm(nombre);})[0]||null; }
+function almCatOpc(sel,todas){ return "<option value=''>"+todas+"</option>"+ALM_CATS.map(function(c){return "<option"+(c[0]===sel?" selected":"")+">"+c[0]+"</option>";}).join(""); }
+
+function rAlmacen(){
+  var tb=document.getElementById("alm-tbody"); if(!tb||!SE) return;
+  var ed=almPuedeEditar(), v=function(id){return (document.getElementById(id)||{}).value||"";};
+  var fc=document.getElementById("alm-f-cat"); if(!fc.options.length) fc.innerHTML=almCatOpc("","Todas las categorías");
+  document.getElementById("alm-sub").innerHTML="Productos y existencias · ejercicio <b>"+EJERCICIO+"</b>";
+  document.getElementById("alm-botones").innerHTML=ed
+    ?"<button class='btn bo' onclick='almPlantilla()'>📄 Plantilla</button><button class='btn bo' onclick=\"document.getElementById('alm-file').click()\">📥 Importar lista</button><input type='file' id='alm-file' accept='.csv,.xlsx,.xls' style='display:none;' onchange='almImportar(this)'>"
+      +"<button class='btn bo' onclick='almConteoAbrir()'>🧮 Conteo inicial</button><button class='btn bp' onclick='almProdAbrir()'>➕ Nuevo producto</button>"
+    :"<span style='font-size:12px;color:var(--text3);'>🔒 Solo consulta</span>";
+  var ex=almExistencias(), todos=getAlmProds(), act=todos.filter(function(p){return p.activo!==false;});
+  var bajo=function(p){ return !!ex[p.id]&&ex[p.id].total<=(Number(p.min)||0)&&(Number(p.min)>0||ex[p.id].total<=0); };
+  var nB=act.filter(bajo).length, nS=act.filter(function(p){return !ex[p.id];}).length, av=[];
+  if(nB) av.push("<b>"+nB+"</b> producto(s) en el mínimo o abajo");
+  if(nS) av.push("<b>"+nS+"</b> sin conteo inicial en "+EJERCICIO);
+  document.getElementById("alm-aviso").innerHTML=av.length?"<div style='background:#fff7ed;border:1px solid #fdba74;border-left:4px solid #f97316;border-radius:8px;padding:10px 14px;margin-bottom:12px;font-size:12px;'>⚠️ "+av.join(" · ")+"</div>":"";
+  var q=almNorm(v("alm-q")), cat=v("alm-f-cat"), est=v("alm-f-est")||"A";
+  var lista=todos.filter(function(p){
+    var a=p.activo!==false;
+    if(est==="I"?a:!a) return false;
+    if(est==="BAJO"&&!bajo(p)) return false;
+    if(est==="SC"&&ex[p.id]) return false;
+    if(cat&&p.categoria!==cat) return false;
+    return !q||almNorm(p.clave+" "+p.nombre).indexOf(q)>=0;
+  }).sort(function(a,b){return String(a.clave).localeCompare(String(b.clave));});
+  tb.innerHTML=lista.map(function(p){
+    var e=ex[p.id], id=hiEsc(p.id);
+    return "<tr><td style='font-weight:700;color:var(--vino);white-space:nowrap;'>"+hiEsc(p.clave)+"</td><td style='white-space:normal;'>"+hiEsc(p.nombre)+"</td>"
+      +"<td style='font-size:11px;'>"+hiEsc(p.categoria)+"</td><td style='font-size:11px;'>"+hiEsc(p.partida||"—")+"</td>"
+      +"<td style='text-align:right;'>"+almNum(p.min)+"</td>"
+      +"<td style='text-align:right;white-space:nowrap;'>"+(e?"<b"+(bajo(p)?" style='color:#c2410c;'":"")+">"+almNum(e.total)+" "+hiEsc(p.um)+"</b>"
+          +Object.keys(e.porFondo).map(function(f){return "<div style='font-size:10px;color:var(--text3);'>"+hiEsc(f)+": "+almNum(e.porFondo[f])+"</div>";}).join("")
+        :"<span style='font-size:11px;color:var(--text3);'>Sin conteo · "+hiEsc(p.um)+"</span>")+"</td>"
+      +"<td style='text-align:center;white-space:nowrap;'>"+(ed?"<button class='btn bw btm' onclick=\"almProdAbrir('"+id+"')\">✏️ Editar</button> <button class='btn bo btm' title='"+(p.activo!==false?"Desactivar":"Activar")+"' onclick=\"almToggle('"+id+"')\">"+(p.activo!==false?"⏸":"✅")+"</button>":"")+"</td></tr>";
+  }).join("")||"<tr><td colspan='7' style='text-align:center;color:var(--text3);padding:24px;'>"+(todos.length?"Ningún producto con ese filtro":"Todavía no hay productos. Agrégalos uno por uno o importa la lista.")+"</td></tr>";
+}
+
+function almPartidasOpc(sel){
+  var l=getPartidas().filter(function(p){return (p.activo!==false&&/^2\d{4}$/.test(p.clave))||p.clave===sel;}).sort(function(a,b){return a.clave.localeCompare(b.clave);});
+  return "<option value=''>Seleccionar</option>"+l.map(function(p){return "<option value='"+hiEsc(p.clave)+"'"+(p.clave===sel?" selected":"")+">"+hiEsc(p.clave+" "+p.nombre)+"</option>";}).join("");
+}
+function almCatCambio(){ // sugiere la partida de la categoría
+  var c=almCat(document.getElementById("almp-cat").value), s=document.getElementById("almp-partida");
+  if(c&&!document.getElementById("almp-id").value) s.value=c[2];
+}
+function almProdAbrir(id){
+  if(!almPuedeEditar()){toast("No tienes permiso para editar el almacén","err");return;}
+  var p=id?getAlmProds().filter(function(x){return x.id===id;})[0]:null; if(id&&!p) return;
+  var g=function(k){return document.getElementById("almp-"+k);};
+  g("id").value=p?p.id:"";
+  g("tit").textContent=p?"✏️ Producto "+p.clave:"➕ Nuevo producto";
+  g("cat").innerHTML=almCatOpc(p&&p.categoria,"Seleccionar"); g("cat").disabled=!!p; // la clave lleva el prefijo de la categoría
+  var ums=p&&ALM_UM.indexOf(p.um)<0?ALM_UM.concat([p.um]):ALM_UM;
+  g("um").innerHTML=ums.map(function(u){return "<option"+(p&&u===p.um?" selected":"")+">"+hiEsc(u)+"</option>";}).join("");
+  g("nombre").value=p?p.nombre:""; g("min").value=p?p.min:"";
+  g("partida").innerHTML=almPartidasOpc(p&&p.partida);
+  om("m-almprod");
+}
+async function almGuardarProd(){
+  if(!almPuedeEditar()) return;
+  var v=function(k){return (document.getElementById("almp-"+k).value||"").trim();};
+  var id=v("id"), cat=almCat(v("cat")), min=parseFloat(v("min"));
+  var d={nombre:v("nombre").toUpperCase().replace(/\s+/g," "),um:v("um"),partida:v("partida"),min:almR(min)};
+  if(!cat||!d.nombre||!d.um||!d.partida){toast("Completa categoría, producto, unidad y partida","err");return;}
+  if(!(min>=0)){toast("Captura la existencia mínima (puede ser 0)","err");return;}
+  var btn=document.getElementById("almp-btn"); if(btn.disabled) return; btn.disabled=true;
+  var log="", clave="";
+  try{
+    var ok=await almGuardarNube(function(lista){
+      var dup=almIgual(lista,cat,d.nombre,id);
+      if(dup){toast("Ya existe ese producto: "+dup.clave+(dup.activo===false?" (inactivo)":""),"err");return null;}
+      var p=lista.filter(function(x){return x.id===id;})[0];
+      if(id&&!p){toast("No se encontró el producto","err");return null;}
+      if(p){
+        var N={nombre:"Producto",um:"Unidad",partida:"Partida",min:"Mínimo"};
+        var c=Object.keys(N).filter(function(k){return String(p[k])!==String(d[k]);});
+        if(!c.length){toast("No hay cambios","err");return null;}
+        if(p.um!==d.um&&getAlmMovs().some(function(m){return m.prodId===id;})){toast("No se puede cambiar la unidad: el producto ya tiene existencias. Desactívalo y crea otro.","err");return null;}
+        log="Modificación: "+c.map(function(k){return N[k]+": "+p[k]+" → "+d[k];}).join(" · ");
+        Object.assign(p,d);
+      } else { p=almNuevo(cat,d); p.clave=almClaveNueva(lista,cat); lista.push(p); log="Alta: "+p.nombre+" · "+cat[0]+" · mínimo "+p.min; }
+      clave=p.clave; return [p];
+    });
+    if(!ok) return;
+    try{ registrarAutorizacion("ALMACÉN",clave,SE.nombre,log); }catch(e){}
+    cm("m-almprod"); rAlmacen(); toast("Producto "+clave+" guardado","ok");
+  } finally { btn.disabled=false; }
+}
+async function almToggle(id){
+  if(!almPuedeEditar()) return;
+  var p0=getAlmProds().filter(function(x){return x.id===id;})[0]; if(!p0) return;
+  var ex=almExistencias()[id], quitar=p0.activo!==false;
+  if(quitar&&ex&&ex.total>0){toast("No se puede desactivar: todavía hay "+almNum(ex.total)+" "+p0.um,"err");return;}
+  if(quitar&&!confirm("¿Desactivar "+p0.clave+" ("+p0.nombre+")?")) return;
+  var ok=await almGuardarNube(function(l){ var p=l.filter(function(x){return x.id===id;})[0]; if(!p) return null; p.activo=!quitar; return [p]; });
+  if(!ok) return;
+  try{ registrarAutorizacion("ALMACÉN",p0.clave,SE.nombre,(quitar?"Desactivado: ":"Activado: ")+p0.nombre); }catch(e){}
+  rAlmacen(); toast((quitar?"Desactivado: ":"Activado: ")+p0.clave,"ok");
+}
+
+// ── Importar la lista (CSV o Excel): CATEGORIA, PRODUCTO, UNIDAD, MINIMO y PARTIDA (opcional) ──
+function almPlantilla(){
+  var csv="\uFEFFCATEGORIA,PRODUCTO,UNIDAD,MINIMO,PARTIDA\r\nPAPELERÍA,\"HOJAS BLANCAS TAMAÑO CARTA, PAQUETE DE 500\",PAQUETE,20,21101\r\nLIMPIEZA,CLORO,LT,10,21601\r\nPINTURA,PINTURA VINÍLICA BLANCA,CUBETA,4,24901\r\nALUMBRADO,FOCO LED,PZA,30,24601\r\nPARQUES Y JARDINES,FERTILIZANTE,KG,10,25201\r\n";
+  var a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"})); a.download="plantilla_almacen.csv";
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function almImportar(input){
+  var f=input.files&&input.files[0]; input.value=""; if(!f) return;
+  var xls=/\.xlsx?$/i.test(f.name), r=new FileReader();
+  r.onload=function(e){
+    if(!xls){
+      var t; try{ t=new TextDecoder("utf-8",{fatal:true}).decode(e.target.result); }catch(x){ t=new TextDecoder("windows-1252").decode(e.target.result); } // Excel guarda el CSV simple en windows-1252
+      almImportarFilas(partLeerCSV(t)); return;
+    }
+    partCargarXLSX().then(function(X){ var wb=X.read(new Uint8Array(e.target.result),{type:"array"}); almImportarFilas(X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:""})); }).catch(function(x){toast(x.message,"err");});
+  };
+  r.readAsArrayBuffer(f);
+}
+async function almImportarFilas(filas){
+  if(!almPuedeEditar()) return;
+  filas=(filas||[]).filter(function(f){return f&&f.some(function(c){return String(c).trim()!=="";});});
+  var enc=(filas[0]||[]).map(almNorm), col=function(ns){ for(var i=0;i<ns.length;i++){ var x=enc.indexOf(ns[i]); if(x>=0) return x; } return -1; };
+  var iC=col(["CATEGORIA"]), iN=col(["PRODUCTO","NOMBRE","DESCRIPCION"]), iU=col(["UNIDAD","UM","U.M."]), iM=col(["MINIMO","EXISTENCIA MINIMA"]), iP=col(["PARTIDA"]);
+  if(iC<0||iN<0||iU<0||iM<0){toast("El archivo debe tener las columnas CATEGORIA, PRODUCTO, UNIDAD y MINIMO. Descarga la plantilla.","err");return;}
+  var parts={}; getPartidas().forEach(function(p){ if(p.activo!==false&&/^2\d{4}$/.test(p.clave)) parts[p.clave]=1; });
+  var movs={}; getAlmMovs().forEach(function(m){movs[m.prodId]=1;});
+  var nuevos=0, act=0, igual=0, mal=[];
+  var ok=await almGuardarNube(function(lista){
+    var camb=[];
+    filas.slice(1).forEach(function(f,n){
+      var x=function(i){return i<0||f[i]==null?"":String(f[i]).trim();}, ren="Renglón "+(n+2)+": ";
+      var cat=almCat(x(iC)), nombre=x(iN).toUpperCase().replace(/\s+/g," ").slice(0,150), u=almNorm(x(iU)), mt=x(iM).replace(/,/g,"");
+      if(!cat){ mal.push(ren+"la categoría «"+hiEsc(x(iC))+"» no existe"); return; }
+      if(!nombre){ mal.push(ren+"falta el producto"); return; }
+      if(!u){ mal.push(ren+"falta la unidad"); return; }
+      if(!/^\d+(\.\d+)?$/.test(mt)){ mal.push(ren+"el mínimo «"+hiEsc(x(iM))+"» no es un número"); return; }
+      u=ALM_UM.filter(function(y){return almNorm(y)===u;})[0]||UM_NOM[u]||u.replace(/[<>"'&]/g,"").slice(0,15);
+      var ya=almIgual(lista,cat,nombre,""), par=x(iP)||(ya&&ya.partida)||cat[2];
+      if(!parts[par]){ mal.push(ren+(par?"la partida "+hiEsc(par)+" no está activa en el catálogo":"falta la partida")); return; }
+      if(ya){
+        if(ya.um===u&&ya.partida===par&&Number(ya.min)===almR(mt)){ igual++; return; }
+        if(ya.um!==u&&movs[ya.id]){ mal.push(ren+ya.clave+" ya tiene existencias en "+hiEsc(ya.um)+"; no se cambia la unidad"); return; }
+        ya.um=u; ya.partida=par; ya.min=almR(mt); act++; if(camb.indexOf(ya)<0) camb.push(ya);
+      } else { var p=almNuevo(cat,{nombre:nombre,um:u,partida:par,min:almR(mt)}); p.clave=almClaveNueva(lista,cat); lista.push(p); camb.push(p); nuevos++; }
+    });
+    return camb;
+  });
+  if(!ok) return;
+  if(nuevos||act) try{ registrarAutorizacion("ALMACÉN","IMPORTACIÓN",SE.nombre,nuevos+" producto(s) nuevo(s) · "+act+" actualizado(s)"); }catch(e){}
+  rAlmacen();
+  document.getElementById("almi-res").innerHTML="<div>✅ <b>"+nuevos+"</b> producto(s) nuevo(s)</div><div>✏️ <b>"+act+"</b> actualizado(s)</div><div>➖ <b>"+igual+"</b> sin cambios</div>"
+    +(mal.length?"<div style='margin-top:8px;color:var(--red);'>⚠️ "+mal.length+" renglón(es) no se importaron:<br>"+mal.slice(0,30).join("<br>")+(mal.length>30?"<br>…":"")+"</div>":"")
+    +"<div style='margin-top:8px;color:var(--text3);'>No se borró ningún producto.</div>";
+  om("m-almimport");
+}
+
+// ── Conteo inicial: un movimiento INICIAL por producto, fondo y ejercicio ──
+// El id es fijo, así dos computadoras no lo duplican. Se puede corregir
+// mientras el producto no tenga otros movimientos en ese fondo.
+function almIniId(prodId,fondo){ return "INI-"+EJERCICIO+"-"+prodId+"-"+almNorm(fondo).replace(/[^A-Z0-9]/g,""); }
+function almConteoAbrir(){
+  if(!almPuedeEditar()){toast("No tienes permiso para capturar el conteo","err");return;}
+  if(!getAlmProds().some(function(p){return p.activo!==false;})){toast("Primero agrega los productos","err");return;}
+  document.getElementById("almc-fondo").innerHTML="<option value=''>Seleccionar</option>"+almFondos().map(function(f){return "<option>"+hiEsc(f)+"</option>";}).join("");
+  document.getElementById("almc-cat").innerHTML=almCatOpc("","Todas");
+  var h=ccHoyLocal(); document.getElementById("almc-fecha").value=h.slice(0,4)===String(EJERCICIO)?h:EJERCICIO+"-01-01";
+  document.getElementById("almc-conto").value=SE.nombre; document.getElementById("almc-verifico").value="";
+  _almFondoAct=""; almConteoPintar(); om("m-almconteo");
+}
+function almConteoFondo(){
+  var s=document.getElementById("almc-fondo");
+  if(_almSucio&&!confirm("Hay cantidades sin guardar de "+_almFondoAct+". ¿Cambiar de fondo y perderlas?")){ s.value=_almFondoAct; return; }
+  _almFondoAct=s.value; almConteoPintar();
+}
+function almConteoCerrar(){ if(_almSucio&&!confirm("Hay cantidades sin guardar. ¿Cerrar sin guardar?")) return; _almSucio=false; cm("m-almconteo"); }
+function almConteoPintar(){
+  _almSucio=false;
+  var tb=document.getElementById("almc-tbody");
+  if(!_almFondoAct){ tb.innerHTML="<tr><td colspan='5' style='text-align:center;color:var(--text3);padding:20px;'>Selecciona el fondo</td></tr>"; return; }
+  var ini={}, otros={};
+  getAlmMovs().forEach(function(m){ if(m.fondo!==_almFondoAct) return; if(m.tipo==="INICIAL") ini[m.prodId]=m; else otros[m.prodId]=1; });
+  tb.innerHTML=getAlmProds().filter(function(p){return p.activo!==false;}).sort(function(a,b){return String(a.clave).localeCompare(String(b.clave));}).map(function(p){
+    var m=ini[p.id], dis=otros[p.id]?" disabled title='Ya tiene movimientos: se corrige con un ajuste'":"";
+    var inp=function(k,v){return "<input type='number' min='0' step='any' data-k='"+k+"' value='"+(v==null?"":v)+"' oninput='_almSucio=true'"+dis+" style='width:120px;text-align:right;'>";};
+    return "<tr data-id='"+hiEsc(p.id)+"' data-cat='"+hiEsc(p.categoria)+"'><td style='font-weight:700;'>"+hiEsc(p.clave)+"</td><td style='white-space:normal;'>"+hiEsc(p.nombre)+"</td><td>"+hiEsc(p.um)+"</td>"
+      +"<td style='text-align:right;'>"+inp("cant",m&&m.cant)+"</td><td style='text-align:right;'>"+inp("costo",m&&m.costo)+"</td></tr>";
+  }).join("");
+  almConteoFiltrar();
+}
+function almConteoFiltrar(){
+  var c=document.getElementById("almc-cat").value;
+  [].forEach.call(document.querySelectorAll("#almc-tbody tr[data-id]"),function(tr){ tr.style.display=!c||tr.dataset.cat===c?"":"none"; });
+}
+function almConteoGuardar(){
+  if(!almPuedeEditar()) return;
+  var v=function(k){return (document.getElementById("almc-"+k).value||"").trim();};
+  var fondo=_almFondoAct, fecha=v("fecha"), conto=v("conto").toUpperCase(), ver=v("verifico").toUpperCase();
+  if(!fondo){toast("Selecciona el fondo","err");return;}
+  if(fecha.slice(0,4)!==String(EJERCICIO)){toast("La fecha del conteo debe ser de "+EJERCICIO,"err");return;}
+  if(!conto||!ver){toast("Captura quién contó y quién verificó","err");return;}
+  if(almNorm(conto)===almNorm(ver)){toast("Debe verificar una persona distinta de quien contó","err");return;}
+  var movs=getAlmMovs(), prods={}, cambios=[], mal="";
+  getAlmProds().forEach(function(p){prods[p.id]=p;});
+  [].forEach.call(document.querySelectorAll("#almc-tbody tr[data-id]"),function(tr){
+    var ic=tr.querySelector("[data-k=cant]"), ik=tr.querySelector("[data-k=costo]"), p=prods[tr.dataset.id];
+    if(!p||ic.disabled||mal) return;
+    if(ic.validity.badInput||ik.validity.badInput||Number(ic.value)<0||Number(ik.value)<0){ mal=p.clave+": revisa la cantidad y el costo"; return; }
+    if(ic.value===""){ if(ik.value!=="") mal=p.clave+": falta la cantidad"; return; }
+    var cant=almR(ic.value), costo=ik.value===""?null:Math.round(Number(ik.value)*100)/100, id=almIniId(p.id,fondo);
+    var i=movs.findIndex(function(m){return m.id===id;}), a=i>=0?movs[i]:null;
+    if(a&&a.cant===cant&&(a.costo==null?null:a.costo)===costo) return;
+    var n=Object.assign({},a||{},{id:id,tipo:"INICIAL",prodId:p.id,clave:p.clave,producto:p.nombre,um:p.um,fondo:fondo,cant:cant,costo:costo,fecha:fecha,conto:conto,verifico:ver,usuario:SE.nombre,registrado:new Date().toISOString()});
+    if(a) movs[i]=n; else movs.push(n);
+    cambios.push(p.clave+": "+(a?almNum(a.cant)+" → ":"")+almNum(cant)+" "+p.um);
+  });
+  if(mal){toast(mal,"err");return;}
+  if(!cambios.length){toast("No hay cantidades nuevas","err");return;}
+  if(!lsSet("alm_movs",movs)){toast("No se pudo guardar el conteo","err");return;}
+  try{ registrarAutorizacion("ALMACÉN","CONTEO INICIAL "+EJERCICIO,SE.nombre,fondo+" · contó "+conto+" · verificó "+ver+" · "+cambios.join(" · ")); }catch(e){}
+  _almSucio=false; cm("m-almconteo"); rAlmacen(); toast("Conteo guardado: "+cambios.length+" producto(s)","ok");
 }
 
 // ═══════════════════════════════════════════════════════════
